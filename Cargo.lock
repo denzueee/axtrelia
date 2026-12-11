@@ -2826,6 +2826,7 @@ version = "0.1.0"
 dependencies = [
  "audit",
  "authz",
+ "serde_json",
  "shared-infra",
  "shared-kernel",
  "sqlx",
