@@ -26,3 +26,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       # Integration and end-to-end tests start PostgreSQL in Docker (preinstalled on the runner).
       - run: cargo test --workspace --all-features
+
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
