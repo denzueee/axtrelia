@@ -30,7 +30,9 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features   # integration tests start PostgreSQL in Docker
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules every change follows.
+Run the service: set DATABASE_URL (application role) and, for migrations, MIGRATION_DATABASE_URL (owner role), then cargo run -p control-api -- migrate and cargo run -p control-api. Health endpoints: /healthz (liveness) and /readyz (database reachable).
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branching, commit and review rules.
 
 ## License
 
