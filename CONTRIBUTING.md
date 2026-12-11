@@ -14,7 +14,7 @@ Design and decisions live in `docs/` (start at [docs/README.md](docs/README.md))
 ## Checks
 
 - Rust, same as CI: `cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features`
-- Integration tests start PostgreSQL through testcontainers, so Docker must be running.
+- Integration tests start PostgreSQL through testcontainers, so Docker must be running. Use `test_support::TestDb` (dev-dependency): it applies the migrations as an owner role and hands back a pool for the restricted application role, so row-level security is really exercised.
 - Local database for manual work: `docker compose up -d postgres`.
 - Frontend (when it exists): `pnpm lint && pnpm typecheck && pnpm test`, end-to-end with `pnpm e2e`.
 

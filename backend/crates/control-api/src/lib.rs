@@ -1,7 +1,8 @@
 //! Control plane HTTP API. Handlers stay thin; domain logic lives in module crates.
 
 pub mod config;
-pub mod db;
+/// Re-exported so existing call sites keep working; new code may use `shared_infra::db` directly.
+pub use shared_infra::db;
 pub mod error;
 pub mod http;
 

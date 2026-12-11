@@ -7,6 +7,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ### Added
 - `authz` crate: permission catalogue, default roles and a pure, fail-closed decision function with scope, expiry, non-production restriction and approval rules.
 
+### Changed
+- Database helpers moved to the `shared-infra` crate and the PostgreSQL test harness to `test-support`, so other crates can reuse them. Service behavior is unchanged. The lockfile picks up `tokio` 1.54.2 and the unused test-container dependencies were removed from `control-api`.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
