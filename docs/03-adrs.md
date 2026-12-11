@@ -1,6 +1,6 @@
 # 03 - Architecture decision records
 
-Format: context, decision, alternatives, consequences, status. All are **proposed** until the owner accepts them.
+Format: context, decision, alternatives, consequences, status. Status: **accepted** by the owner on 2026-12-12. A later change replaces an ADR through a new ADR that links back to it.
 
 ## ADR-001 Modular monolith for the control plane
 - Context: one small team, strong consistency needs across tenancy, authz and audit.
