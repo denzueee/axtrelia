@@ -18,7 +18,7 @@ Universal system integration and orchestration platform: connect industrial devi
 |---|---|
 | `docs/` | Design documents: requirements, architecture, decisions, contracts. Start at [docs/README.md](docs/README.md) |
 | `backend/` | Rust workspace: `shared-kernel`, `control-api`, SQL migrations |
-| `compose.yaml` | Local PostgreSQL for development |
+| `compose.yaml`, `infra/` | Local PostgreSQL and its role setup for development |
 
 ## Development
 
@@ -30,8 +30,17 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features   # integration tests start PostgreSQL in Docker
 ```
 
-Run the service: set DATABASE_URL (application role) and, for migrations, MIGRATION_DATABASE_URL (owner role), then cargo run -p control-api -- migrate and cargo run -p control-api. Health endpoints: /healthz (liveness) and /readyz (database reachable).
+Run the service locally:
 
+```sh
+docker compose up -d postgres
+export MIGRATION_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:20052/axtrelia   # owner role, migrations only
+export DATABASE_URL=postgres://axtrelia_user:axtrelia_dev@127.0.0.1:20052/axtrelia    # restricted role the service uses
+cargo run -p control-api -- migrate
+cargo run -p control-api
+```
+
+The service refuses to start if `DATABASE_URL` points at a superuser or a role that bypasses row-level security, because that would silently disable tenant isolation. Health endpoints: `/healthz` (liveness) and `/readyz` (database reachable, bounded by a 2 second timeout).
 See [CONTRIBUTING.md](CONTRIBUTING.md) for branching, commit and review rules.
 
 ## License

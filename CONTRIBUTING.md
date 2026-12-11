@@ -27,5 +27,5 @@ A change is not done without the levels that apply to it: unit tests, integratio
 - Connectors and notification providers are independent crates implementing the SDK traits and passing the conformance suite. Protocol logic stays inside its crate.
 - No `unwrap`, `expect` or `panic` outside tests. No secret in logs, responses or the frontend.
 - Device writes stay disabled until approval, allowlist and audit are built.
-- Migrations are forward-only files in `backend/migrations`, one per change. Never edit a migration that has been applied elsewhere. The app never migrates itself on start; run `control-api migrate` with an owner role.
+- Migrations live in `backend/migrations`, one per change, as a pair `NNNN_name.up.sql` and `NNNN_name.down.sql` (sqlx requires every migration to be reversible once one is). Never edit a migration that has been applied elsewhere. The app never migrates itself on start; run `control-api migrate` with an owner role.
 - This repository is public: no secrets, customer data or private references.
