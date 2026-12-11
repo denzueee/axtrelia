@@ -24,13 +24,29 @@ impl From<sqlx::Error> for TenancyError {
             .and_then(|e: &dyn DatabaseError| e.code().map(|c| c.to_string()));
         match code.as_deref() {
             Some("23505") => TenancyError::Conflict,
-            // Foreign key to a row that does not exist (or is another organization's).
-            Some("23503") => TenancyError::NotFound,
+            // A reference to a row that does not exist, or that belongs to another
+            // organization. Only the known reference constraints are translated; anything
+            // else is an unexpected database error.
+            Some("23503") if is_reference_error(&error) => TenancyError::NotFound,
             // Row-level security policy or privilege violation.
             Some("42501") => TenancyError::Forbidden,
             _ => TenancyError::Database(error),
         }
     }
+}
+
+const REFERENCE_CONSTRAINTS: [&str; 4] = [
+    "projects_organization_id_workspace_id_fkey",
+    "environments_organization_id_project_id_fkey",
+    "role_bindings_organization_id_membership_id_fkey",
+    "memberships_user_id_fkey",
+];
+
+fn is_reference_error(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|e| e.constraint())
+        .is_some_and(|name| REFERENCE_CONSTRAINTS.contains(&name))
 }
 
 #[cfg(test)]

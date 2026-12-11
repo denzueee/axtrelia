@@ -14,3 +14,12 @@ pub mod resources;
 pub mod users;
 
 pub use error::TenancyError;
+
+use shared_kernel::UserId;
+
+/// Who performs a change and under which request, so every write can be audited.
+#[derive(Debug, Clone, Copy)]
+pub struct Actor<'a> {
+    pub user: UserId,
+    pub request_id: Option<&'a str>,
+}

@@ -8,9 +8,10 @@ use authz::{Decision, DenyReason, EnvironmentKind, GrantScope, Request};
 use shared_infra::db::{RlsContext, begin};
 use shared_kernel::{OrganizationId, TenantContext, UserId};
 use tenancy::memberships::MembershipStatus;
+use tenancy::memberships::RoleBinding;
 use tenancy::users::User;
 use tenancy::{
-    TenancyError, entitlements, hierarchy, memberships, organizations, resources, users,
+    Actor, TenancyError, entitlements, hierarchy, memberships, organizations, resources, users,
 };
 use test_support::TestDb;
 use time::{Duration, OffsetDateTime};
@@ -25,10 +26,30 @@ async fn sign_in(db: &TestDb, subject: &str) -> User {
 }
 
 fn member_ctx(user: &User, org: OrganizationId) -> RlsContext {
-    RlsContext {
-        subject: Some(user.subject.clone()),
-        user_id: Some(user.id.0),
-        organization: Some(TenantContext::from_authenticated(org)),
+    RlsContext::member(
+        user.subject.clone(),
+        user.id.0,
+        TenantContext::from_authenticated(org),
+    )
+}
+
+fn by(user: &User) -> Actor<'static> {
+    Actor {
+        user: user.id,
+        request_id: Some("req_test"),
+    }
+}
+
+fn binding(
+    membership: shared_kernel::MembershipId,
+    role_name: &str,
+    scope: GrantScope,
+) -> RoleBinding<'_> {
+    RoleBinding {
+        membership,
+        role_name,
+        scope,
+        expires_at: None,
     }
 }
 
@@ -44,11 +65,7 @@ async fn create_org(db: &TestDb, owner: &User, name: &str) -> OrganizationId {
 
 /// The server-side proof: a tenant context exists only for an active membership.
 async fn prove_membership(db: &TestDb, user: &User, org: OrganizationId) -> Option<TenantContext> {
-    let ctx = RlsContext {
-        subject: Some(user.subject.clone()),
-        user_id: Some(user.id.0),
-        organization: None,
-    };
+    let ctx = RlsContext::identity(user.subject.clone(), user.id.0);
     let mut tx = begin(&db.app, &ctx).await.unwrap();
     let list = memberships::for_user(&mut tx, user.id).await.unwrap();
     list.iter()
@@ -132,11 +149,15 @@ async fn the_creator_of_an_organization_becomes_its_owner_and_the_action_is_audi
     assert!(allowed(&ents, WORKSPACE_CREATE, &path).is_allowed());
     assert_eq!(organizations::name(&mut tx, org).await.unwrap(), "Acme");
 
-    let actions: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log")
+    let mut actions: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log")
         .fetch_all(&mut *tx)
         .await
         .unwrap();
-    assert_eq!(actions, vec!["organization.create".to_string()]);
+    actions.sort();
+    assert_eq!(
+        actions,
+        vec!["membership.add", "organization.create", "role.bind"]
+    );
 }
 
 #[tokio::test]
@@ -154,12 +175,114 @@ async fn only_an_active_membership_yields_a_tenant_context() {
 
     // A suspended member loses the proof.
     let mut tx = begin(&db.app, &member_ctx(&alice, org)).await.unwrap();
-    let alice_membership = memberships::for_user(&mut tx, alice.id).await.unwrap()[0].id;
-    memberships::set_status(&mut tx, org, alice_membership, MembershipStatus::Suspended)
+    let bob_membership = memberships::add(&mut tx, org, bob.id, by(&alice))
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    assert!(prove_membership(&db, &alice, org).await.is_none());
+    assert!(prove_membership(&db, &bob, org).await.is_some());
+
+    let mut tx = begin(&db.app, &member_ctx(&alice, org)).await.unwrap();
+    memberships::set_status(
+        &mut tx,
+        org,
+        bob_membership,
+        MembershipStatus::Suspended,
+        by(&alice),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(prove_membership(&db, &bob, org).await.is_none());
+}
+
+#[tokio::test]
+async fn a_member_cannot_change_its_own_membership_status() {
+    let db = TestDb::start().await;
+    let alice = sign_in(&db, "alice").await;
+    let org = create_org(&db, &alice, "Acme").await;
+    let mut tx = begin(&db.app, &member_ctx(&alice, org)).await.unwrap();
+    let own = memberships::for_user(&mut tx, alice.id).await.unwrap()[0].id;
+    let result =
+        memberships::set_status(&mut tx, org, own, MembershipStatus::Suspended, by(&alice)).await;
+    assert!(
+        matches!(result, Err(TenancyError::NotFound)),
+        "got {result:?}"
+    );
+}
+
+#[tokio::test]
+async fn membership_and_role_changes_are_audited_with_the_actor_and_request() {
+    let db = TestDb::start().await;
+    let alice = sign_in(&db, "alice").await;
+    let bob = sign_in(&db, "bob").await;
+    let org = create_org(&db, &alice, "Acme").await;
+
+    let mut tx = begin(&db.app, &member_ctx(&alice, org)).await.unwrap();
+    let m = memberships::add(&mut tx, org, bob.id, by(&alice))
+        .await
+        .unwrap();
+    memberships::bind_role(
+        &mut tx,
+        org,
+        binding(m, "viewer", GrantScope::Organization(org.0)),
+        by(&alice),
+    )
+    .await
+    .unwrap();
+    memberships::set_status(&mut tx, org, m, MembershipStatus::Suspended, by(&alice))
+        .await
+        .unwrap();
+
+    let rows: Vec<(String, Option<uuid::Uuid>, Option<String>)> = sqlx::query_as(
+        "SELECT action, actor_id, request_id FROM audit_log
+         WHERE action = 'membership.status'",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![(
+            "membership.status".to_string(),
+            Some(alice.id.0),
+            Some("req_test".to_string())
+        )]
+    );
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    // organization.create, its own membership and role, then add, bind and status for bob.
+    assert_eq!(total, 6);
+}
+
+#[tokio::test]
+async fn a_role_cannot_be_bound_to_a_scope_outside_the_organization() {
+    let db = TestDb::start().await;
+    let alice = sign_in(&db, "alice").await;
+    let bob = sign_in(&db, "bob").await;
+    let org_a = create_org(&db, &alice, "Org A").await;
+    let org_b = create_org(&db, &bob, "Org B").await;
+    let mut tx = begin(&db.app, &member_ctx(&bob, org_b)).await.unwrap();
+    let foreign_ws = hierarchy::create_workspace(&mut tx, org_b, "Theirs")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = begin(&db.app, &member_ctx(&alice, org_a)).await.unwrap();
+    let own = memberships::for_user(&mut tx, alice.id).await.unwrap()[0].id;
+    for scope in [
+        GrantScope::Workspace(foreign_ws.0),
+        GrantScope::Workspace(uuid::Uuid::now_v7()),
+        GrantScope::Organization(org_b.0),
+    ] {
+        let result =
+            memberships::bind_role(&mut tx, org_a, binding(own, "viewer", scope), by(&alice)).await;
+        assert!(
+            matches!(result, Err(TenancyError::NotFound)),
+            "{scope:?} gave {result:?}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -252,11 +375,12 @@ async fn a_role_cannot_be_bound_to_another_organizations_membership() {
     let result = memberships::bind_role(
         &mut tx,
         org_b,
-        alice_membership,
-        "viewer",
-        GrantScope::Organization(org_b.0),
-        None,
-        Some(bob.id),
+        binding(
+            alice_membership,
+            "viewer",
+            GrantScope::Organization(org_b.0),
+        ),
+        by(&bob),
     )
     .await;
     assert!(
@@ -286,11 +410,8 @@ async fn duplicate_names_conflict_and_unknown_roles_are_rejected() {
     let result = memberships::bind_role(
         &mut tx3,
         org,
-        m,
-        "superuser",
-        GrantScope::Organization(org.0),
-        None,
-        None,
+        binding(m, "superuser", GrantScope::Organization(org.0)),
+        by(&alice),
     )
     .await;
     assert!(matches!(result, Err(TenancyError::NotFound)));
@@ -323,24 +444,30 @@ async fn a_project_scoped_developer_deploys_to_staging_but_not_production() {
     )
     .await
     .unwrap();
-    let dave_membership = memberships::add(&mut tx, org, dave.id).await.unwrap();
+    let dave_membership = memberships::add(&mut tx, org, dave.id, by(&alice))
+        .await
+        .unwrap();
     memberships::bind_role(
         &mut tx,
         org,
-        dave_membership,
-        "integration_developer",
-        GrantScope::Project(project.0),
-        None,
-        Some(alice.id),
+        binding(
+            dave_membership,
+            "integration_developer",
+            GrantScope::Project(project.0),
+        ),
+        by(&alice),
     )
     .await
     .unwrap();
     tx.commit().await.unwrap();
 
     let ctx = prove_membership(&db, &dave, org).await.unwrap();
-    let mut tx = begin(&db.app, &RlsContext::member(dave.id.0, ctx))
-        .await
-        .unwrap();
+    let mut tx = begin(
+        &db.app,
+        &RlsContext::member(dave.subject.clone(), dave.id.0, ctx),
+    )
+    .await
+    .unwrap();
     let ents = entitlements::load(&mut tx, org, dave.id).await.unwrap();
     let staging_path = resources::environment(&mut tx, org, staging).await.unwrap();
     let prod_path = resources::environment(&mut tx, org, production)
@@ -368,15 +495,17 @@ async fn expired_bindings_and_suspended_members_grant_nothing() {
     let org = create_org(&db, &alice, "Acme").await;
 
     let mut tx = begin(&db.app, &member_ctx(&alice, org)).await.unwrap();
-    let m = memberships::add(&mut tx, org, erin.id).await.unwrap();
+    let m = memberships::add(&mut tx, org, erin.id, by(&alice))
+        .await
+        .unwrap();
     memberships::bind_role(
         &mut tx,
         org,
-        m,
-        "project_admin",
-        GrantScope::Organization(org.0),
-        Some(OffsetDateTime::now_utc() - Duration::hours(1)),
-        Some(alice.id),
+        RoleBinding {
+            expires_at: Some(OffsetDateTime::now_utc() - Duration::hours(1)),
+            ..binding(m, "project_admin", GrantScope::Organization(org.0))
+        },
+        by(&alice),
     )
     .await
     .unwrap();
@@ -391,7 +520,7 @@ async fn expired_bindings_and_suspended_members_grant_nothing() {
     drop(tx);
 
     let mut tx = begin(&db.app, &member_ctx(&alice, org)).await.unwrap();
-    memberships::set_status(&mut tx, org, m, MembershipStatus::Suspended)
+    memberships::set_status(&mut tx, org, m, MembershipStatus::Suspended, by(&alice))
         .await
         .unwrap();
     tx.commit().await.unwrap();

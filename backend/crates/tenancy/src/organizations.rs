@@ -4,12 +4,13 @@ use shared_kernel::{OrganizationId, UserId};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{TenancyError, memberships};
+use crate::memberships::RoleBinding;
+use crate::{Actor, TenancyError, memberships};
 
 /// Creates an organization with its first member, who becomes the owner.
 ///
 /// The organization id is chosen by the server before the call and the transaction must be
-/// opened with that id as the tenant context (`RlsContext::member(user, ctx)`): row-level
+/// opened with that id as the tenant context (`RlsContext::member(subject, user, ctx)`): row-level
 /// security then allows exactly this organization to be written. No membership is needed to
 /// create an organization, because there is none yet.
 pub async fn create(
@@ -26,15 +27,21 @@ pub async fn create(
         .execute(&mut *conn)
         .await?;
 
-    let membership = memberships::add(&mut *conn, organization, owner).await?;
+    let actor = Actor {
+        user: owner,
+        request_id,
+    };
+    let membership = memberships::add(&mut *conn, organization, owner, actor).await?;
     memberships::bind_role(
         &mut *conn,
         organization,
-        membership,
-        "organization_owner",
-        GrantScope::Organization(organization.0),
-        None,
-        Some(owner),
+        RoleBinding {
+            membership,
+            role_name: "organization_owner",
+            scope: GrantScope::Organization(organization.0),
+            expires_at: None,
+        },
+        actor,
     )
     .await?;
 
