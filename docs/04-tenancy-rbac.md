@@ -103,3 +103,15 @@ Hard rules:
 | N-10 | Device write without approval | blocked, audit entry |
 
 Every new endpoint adds its row to a generated permission test table; the build fails when an endpoint has no declared permission.
+
+## Implementation notes (`backend/crates/authz`)
+
+The decision logic is a pure function, `authz::decide(entitlements, request)`. It does no I/O and takes the current time as an input, so every rule is unit-tested without a database.
+
+- The catalogue is the set of constants in `authz::permissions`; a custom role can only reference those. Unknown names do not parse.
+- Default roles live in `authz::roles` and are built from the matrix above. `workspace_admin` and `analyst` are included besides the roles in the matrix.
+- A grant is bound to a node (organization, workspace, project or environment) and covers that node and everything below it. A grant in another organization covers nothing.
+- "S" in the matrix is `Restriction::NonProductionOnly`. It **fails closed**: if the target environment is unknown, the request is denied (`EnvironmentRequired`), so a caller cannot reach production by omitting the environment. Handlers that touch environment-scoped resources must supply the environment.
+- Denials carry a reason (`NoGrant`, `Expired`, `ProductionNotAllowed`, `EnvironmentRequired`, `ApprovalRequired`) for audit records and messages. Reasons are not shown to clients beyond 403 or 404.
+- `device.command.write` is held by no default role and always needs a recorded approval, even with an explicit grant.
+- The organization an endpoint works in is selected by the caller, then proven by a membership loaded from the database. The selector is never trusted on its own; rule 1 above means the tenant context is created only after that proof.

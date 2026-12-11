@@ -1,0 +1,17 @@
+[package]
+name = "authz"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+time = "0.3.55"
+uuid = "1.29.3"
+
+[dev-dependencies]
+# The library only handles ids; the v7 feature is needed by tests to create them.
+uuid = { version = "1.29.3", features = ["v7"] }
