@@ -3,6 +3,7 @@
 use crate::permissions::*;
 use crate::{Entitlement, GrantScope, Restriction};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Role {
@@ -15,12 +16,14 @@ impl Role {
     /// Turns the role into entitlements bound to one scope.
     pub fn expand(
         &self,
+        organization: Uuid,
         scope: GrantScope,
         expires_at: Option<OffsetDateTime>,
     ) -> Vec<Entitlement> {
         self.permissions
             .iter()
             .map(|(permission, restriction)| Entitlement {
+                organization,
                 permission: *permission,
                 scope,
                 restriction: *restriction,

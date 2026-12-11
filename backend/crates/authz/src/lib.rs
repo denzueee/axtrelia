@@ -68,6 +68,9 @@ pub enum Restriction {
 /// One permission granted at one scope, as loaded from role bindings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entitlement {
+    /// Organization the grant was issued in. A grant never applies in another organization,
+    /// whatever its scope.
+    pub organization: Uuid,
     pub permission: Permission,
     pub scope: GrantScope,
     pub restriction: Option<Restriction>,
@@ -109,21 +112,22 @@ impl Decision {
 /// Decides one request. The most informative denial is returned when nothing allows it.
 pub fn decide(entitlements: &[Entitlement], request: &Request<'_>) -> Decision {
     let mut best_denial = DenyReason::NoGrant;
-    for e in entitlements
-        .iter()
-        .filter(|e| e.permission == request.permission && e.scope.covers(request.resource))
-    {
+    for e in entitlements.iter().filter(|e| {
+        e.permission == request.permission
+            && e.organization == request.resource.organization
+            && e.scope.covers(request.resource)
+    }) {
         if e.expires_at.is_some_and(|t| t <= request.now) {
-            best_denial = rank(best_denial, DenyReason::Expired);
+            best_denial = most_informative(best_denial, DenyReason::Expired);
             continue;
         }
         match (e.restriction, request.resource.environment) {
             (Some(Restriction::NonProductionOnly), None) => {
-                best_denial = rank(best_denial, DenyReason::EnvironmentRequired);
+                best_denial = most_informative(best_denial, DenyReason::EnvironmentRequired);
                 continue;
             }
             (Some(Restriction::NonProductionOnly), Some((_, EnvironmentKind::Production))) => {
-                best_denial = rank(best_denial, DenyReason::ProductionNotAllowed);
+                best_denial = most_informative(best_denial, DenyReason::ProductionNotAllowed);
                 continue;
             }
             _ => {}
@@ -136,14 +140,24 @@ pub fn decide(entitlements: &[Entitlement], request: &Request<'_>) -> Decision {
     Decision::Deny(best_denial)
 }
 
-fn rank(current: DenyReason, candidate: DenyReason) -> DenyReason {
-    if current == DenyReason::NoGrant {
+/// Picks the reason that tells the caller the most about why access failed, independent of
+/// the order the entitlements were loaded in.
+fn most_informative(current: DenyReason, candidate: DenyReason) -> DenyReason {
+    fn priority(r: DenyReason) -> u8 {
+        match r {
+            DenyReason::NoGrant => 0,
+            DenyReason::Expired => 1,
+            DenyReason::EnvironmentRequired => 2,
+            DenyReason::ProductionNotAllowed => 3,
+            DenyReason::ApprovalRequired => 4,
+        }
+    }
+    if priority(candidate) > priority(current) {
         candidate
     } else {
         current
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,8 +214,8 @@ mod tests {
         )
     }
 
-    fn role_at(name: &str, scope: GrantScope) -> Vec<Entitlement> {
-        roles::find(name).unwrap().expand(scope, None)
+    fn role_in(org: Uuid, name: &str, scope: GrantScope) -> Vec<Entitlement> {
+        roles::find(name).unwrap().expand(org, scope, None)
     }
 
     #[test]
@@ -217,7 +231,7 @@ mod tests {
     #[test]
     fn an_organization_grant_covers_everything_below_it() {
         let w = world();
-        let ents = role_at("project_admin", GrantScope::Organization(w.org));
+        let ents = role_in(w.org, "project_admin", GrantScope::Organization(w.org));
         let res = in_env(&w, w.proj_a, w.prod, EnvironmentKind::Production);
         assert!(check(&ents, DEPLOYMENT_PROMOTE, &res, false).is_allowed());
     }
@@ -225,9 +239,11 @@ mod tests {
     #[test]
     fn a_grant_in_another_organization_covers_nothing() {
         let w = world();
-        let ents = role_at(
+        // Issued in another organization, even though the scope names this organization's id.
+        let ents = role_in(
+            Uuid::now_v7(),
             "organization_owner",
-            GrantScope::Organization(Uuid::now_v7()),
+            GrantScope::Organization(w.org),
         );
         let res = ResourcePath::organization(w.org);
         assert_eq!(
@@ -239,7 +255,7 @@ mod tests {
     #[test]
     fn a_project_grant_does_not_reach_a_sibling_project() {
         let w = world();
-        let ents = role_at("project_admin", GrantScope::Project(w.proj_a));
+        let ents = role_in(w.org, "project_admin", GrantScope::Project(w.proj_a));
         let own = in_env(&w, w.proj_a, w.staging, EnvironmentKind::Staging);
         let other = in_env(&w, w.proj_b, w.staging, EnvironmentKind::Staging);
         assert!(check(&ents, CONNECTION_CREATE, &own, false).is_allowed());
@@ -249,7 +265,11 @@ mod tests {
     #[test]
     fn integration_developers_work_in_staging_but_not_production() {
         let w = world();
-        let ents = role_at("integration_developer", GrantScope::Project(w.proj_a));
+        let ents = role_in(
+            w.org,
+            "integration_developer",
+            GrantScope::Project(w.proj_a),
+        );
         let staging = in_env(&w, w.proj_a, w.staging, EnvironmentKind::Staging);
         let prod = in_env(&w, w.proj_a, w.prod, EnvironmentKind::Production);
         assert!(check(&ents, DEPLOYMENT_CREATE, &staging, false).is_allowed());
@@ -266,7 +286,11 @@ mod tests {
     #[test]
     fn a_restricted_grant_fails_closed_when_the_environment_is_unknown() {
         let w = world();
-        let ents = role_at("integration_developer", GrantScope::Project(w.proj_a));
+        let ents = role_in(
+            w.org,
+            "integration_developer",
+            GrantScope::Project(w.proj_a),
+        );
         let project_level = ResourcePath {
             organization: w.org,
             workspace: Some(w.ws),
@@ -282,7 +306,7 @@ mod tests {
     #[test]
     fn operators_run_workflows_but_cannot_design_them() {
         let w = world();
-        let ents = role_at("operator", GrantScope::Organization(w.org));
+        let ents = role_in(w.org, "operator", GrantScope::Organization(w.org));
         let res = in_env(&w, w.proj_a, w.prod, EnvironmentKind::Production);
         assert!(check(&ents, WORKFLOW_EXECUTE, &res, false).is_allowed());
         assert!(!check(&ents, INTEGRATION_DESIGN, &res, false).is_allowed());
@@ -291,7 +315,7 @@ mod tests {
     #[test]
     fn viewers_never_get_secret_access() {
         let w = world();
-        let ents = role_at("viewer", GrantScope::Organization(w.org));
+        let ents = role_in(w.org, "viewer", GrantScope::Organization(w.org));
         let res = in_env(&w, w.proj_a, w.staging, EnvironmentKind::Staging);
         for p in [SECRET_MANAGE, SECRET_VIEW_METADATA] {
             assert!(!check(&ents, p, &res, false).is_allowed());
@@ -302,9 +326,11 @@ mod tests {
     fn an_expired_grant_is_denied_with_a_clear_reason() {
         let w = world();
         let past = now() - Duration::seconds(1);
-        let ents = roles::find("project_admin")
-            .unwrap()
-            .expand(GrantScope::Organization(w.org), Some(past));
+        let ents = roles::find("project_admin").unwrap().expand(
+            w.org,
+            GrantScope::Organization(w.org),
+            Some(past),
+        );
         let res = ResourcePath::organization(w.org);
         assert_eq!(
             check(&ents, PROJECT_MANAGE, &res, false),
@@ -315,9 +341,11 @@ mod tests {
     #[test]
     fn a_grant_expiring_exactly_now_is_already_expired() {
         let w = world();
-        let ents = roles::find("project_admin")
-            .unwrap()
-            .expand(GrantScope::Organization(w.org), Some(now()));
+        let ents = roles::find("project_admin").unwrap().expand(
+            w.org,
+            GrantScope::Organization(w.org),
+            Some(now()),
+        );
         assert!(
             !check(
                 &ents,
@@ -334,13 +362,14 @@ mod tests {
         let w = world();
         let res = in_env(&w, w.proj_a, w.prod, EnvironmentKind::Production);
         // No default role carries it.
-        let admin = role_at("organization_owner", GrantScope::Organization(w.org));
+        let admin = role_in(w.org, "organization_owner", GrantScope::Organization(w.org));
         assert_eq!(
             check(&admin, DEVICE_COMMAND_WRITE, &res, true),
             Decision::Deny(DenyReason::NoGrant)
         );
         // An explicit grant still needs a recorded approval.
         let explicit = [Entitlement {
+            organization: w.org,
             permission: DEVICE_COMMAND_WRITE,
             scope: GrantScope::Project(w.proj_a),
             restriction: None,
@@ -358,19 +387,60 @@ mod tests {
         let w = world();
         let res = ResourcePath::organization(w.org);
         let mut ents = roles::find("viewer").unwrap().expand(
+            w.org,
             GrantScope::Organization(w.org),
             Some(now() - Duration::days(1)),
         );
-        ents.extend(role_at("viewer", GrantScope::Organization(w.org)));
+        ents.extend(role_in(w.org, "viewer", GrantScope::Organization(w.org)));
         assert!(check(&ents, ORGANIZATION_VIEW, &res, false).is_allowed());
     }
 
     #[test]
     fn permissions_are_never_implied_by_other_permissions() {
         let w = world();
-        let ents = role_at("project_admin", GrantScope::Organization(w.org));
+        let ents = role_in(w.org, "project_admin", GrantScope::Organization(w.org));
         let res = ResourcePath::organization(w.org);
         // project_admin may manage projects but nothing says it may delete workspaces.
         assert!(!check(&ents, WORKSPACE_DELETE, &res, false).is_allowed());
+    }
+
+    #[test]
+    fn a_workspace_or_project_grant_from_another_organization_never_applies() {
+        let w = world();
+        let foreign_org = Uuid::now_v7();
+        // Same workspace and project ids, but the grant was issued in a different organization.
+        let ents = role_in(foreign_org, "project_admin", GrantScope::Project(w.proj_a));
+        let res = in_env(&w, w.proj_a, w.staging, EnvironmentKind::Staging);
+        assert_eq!(
+            check(&ents, PROJECT_MANAGE, &res, false),
+            Decision::Deny(DenyReason::NoGrant)
+        );
+        let ents = role_in(foreign_org, "workspace_admin", GrantScope::Workspace(w.ws));
+        assert_eq!(
+            check(&ents, PROJECT_CREATE, &res, false),
+            Decision::Deny(DenyReason::NoGrant)
+        );
+    }
+
+    #[test]
+    fn the_reported_denial_does_not_depend_on_entitlement_order() {
+        let w = world();
+        let prod = in_env(&w, w.proj_a, w.prod, EnvironmentKind::Production);
+        let expired = roles::find("integration_developer").unwrap().expand(
+            w.org,
+            GrantScope::Project(w.proj_a),
+            Some(now() - Duration::days(1)),
+        );
+        let restricted = role_in(
+            w.org,
+            "integration_developer",
+            GrantScope::Project(w.proj_a),
+        );
+        let forward: Vec<_> = expired.iter().chain(&restricted).copied().collect();
+        let backward: Vec<_> = restricted.iter().chain(&expired).copied().collect();
+        let a = check(&forward, DEPLOYMENT_CREATE, &prod, false);
+        let b = check(&backward, DEPLOYMENT_CREATE, &prod, false);
+        assert_eq!(a, b);
+        assert_eq!(a, Decision::Deny(DenyReason::ProductionNotAllowed));
     }
 }
