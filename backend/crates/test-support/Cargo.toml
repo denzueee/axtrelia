@@ -1,0 +1,18 @@
+[package]
+name = "test-support"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-infra = { version = "0.1.0", path = "../shared-infra" }
+shared-kernel = { version = "0.1.0", path = "../shared-kernel" }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid"] }
+testcontainers = "0.27"
+testcontainers-modules = { version = "0.15.0", features = ["postgres"] }
+tokio = { version = "1.54.2", features = ["rt"] }
+uuid = { version = "1.29.3", features = ["v7"] }

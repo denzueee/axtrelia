@@ -1,11 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! End-to-end: a real server on a real socket, a real database, a real HTTP client.
 
-mod common;
-
-use common::TestDb;
 use control_api::{AppState, router};
 use serde_json::Value;
+use test_support::TestDb;
 
 async fn spawn(state: AppState) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

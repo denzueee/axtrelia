@@ -2,11 +2,9 @@
 //! Integration tests against a real PostgreSQL: tenant isolation by row-level security.
 //! Covers negative tests N-01 (by id), N-07 and N-09 from docs/04-tenancy-rbac.md.
 
-mod common;
-
-use common::TestDb;
 use control_api::db::begin_tenant;
 use shared_kernel::{OrganizationId, TenantContext};
+use test_support::TestDb;
 use uuid::Uuid;
 
 /// Tables that intentionally have no row-level security. Adding one needs a reason here.
