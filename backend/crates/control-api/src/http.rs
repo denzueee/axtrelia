@@ -1,0 +1,89 @@
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, header::HeaderName};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use serde_json::json;
+use shared_kernel::{AppError, prefixed_id};
+use sqlx::PgPool;
+
+use crate::error::{ApiError, REQUEST_ID, ok};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub pool: PgPool,
+}
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
+        .fallback(not_found)
+        .layer(middleware::from_fn(request_id))
+        .with_state(state)
+}
+
+static REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
+
+/// A client-supplied id is kept only if it is short and plain, so it cannot inject log lines.
+fn accept_client_id(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 64
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+async fn request_id(req: Request, next: Next) -> Response {
+    let id = req
+        .headers()
+        .get(&REQUEST_ID_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| accept_client_id(v))
+        .map(str::to_owned)
+        .unwrap_or_else(|| prefixed_id("req"));
+    let mut response = REQUEST_ID.scope(id.clone(), next.run(req)).await;
+    if let Ok(value) = HeaderValue::from_str(&id) {
+        response
+            .headers_mut()
+            .insert(REQUEST_ID_HEADER.clone(), value);
+    }
+    response
+}
+
+/// Liveness: the process answers. Does not touch the database.
+async fn healthz() -> impl IntoResponse {
+    ok(json!({ "status": "ok" }))
+}
+
+/// Readiness: the database answers.
+async fn readyz(State(state): State<AppState>) -> Result<impl IntoResponse, ApiError> {
+    sqlx::query_scalar::<_, i32>("SELECT 1")
+        .fetch_one(&state.pool)
+        .await
+        .map_err(|e| ApiError(AppError::Unavailable(e.to_string())))?;
+    Ok(ok(json!({ "status": "ready" })))
+}
+
+async fn not_found() -> impl IntoResponse {
+    ApiError(AppError::NotFound)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accept_client_id;
+
+    #[test]
+    fn plain_client_ids_are_accepted() {
+        assert!(accept_client_id("abc-123_DEF"));
+    }
+
+    #[test]
+    fn unsafe_or_oversized_client_ids_are_rejected() {
+        assert!(!accept_client_id(""));
+        assert!(!accept_client_id("a b"));
+        assert!(!accept_client_id("a\nb"));
+        assert!(!accept_client_id(&"x".repeat(65)));
+    }
+}
