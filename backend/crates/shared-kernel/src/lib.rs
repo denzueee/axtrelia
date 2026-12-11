@@ -1,0 +1,194 @@
+//! Types shared by every module: identifiers, tenant context and the error taxonomy.
+//! No I/O and no framework types live here.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Identifier of an organization, the tenant and isolation boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct OrganizationId(pub Uuid);
+
+impl OrganizationId {
+    pub fn new() -> Self {
+        Self(Uuid::now_v7())
+    }
+}
+
+impl Default for OrganizationId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl fmt::Display for OrganizationId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// Proof of which tenant a piece of work belongs to.
+/// Built only from an authenticated credential or a runtime job, never from request input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TenantContext {
+    organization_id: OrganizationId,
+}
+
+impl TenantContext {
+    /// Call sites are limited to the auth layer and the runtime job loader.
+    pub fn from_authenticated(organization_id: OrganizationId) -> Self {
+        Self { organization_id }
+    }
+
+    pub fn organization_id(&self) -> OrganizationId {
+        self.organization_id
+    }
+}
+
+/// Time-ordered id with a readable type prefix, for example `req_01J...`.
+pub fn prefixed_id(prefix: &str) -> String {
+    format!("{prefix}_{}", Uuid::now_v7().simple())
+}
+
+/// One entry of `error.details`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorDetail {
+    pub field: Option<String>,
+    pub issue: String,
+}
+
+/// Application errors. The mapping to HTTP lives in `status()` as a plain number so this
+/// crate stays free of web types.
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    #[error("validation failed")]
+    Validation(Vec<ErrorDetail>),
+    #[error("authentication required")]
+    Unauthenticated,
+    #[error("permission denied")]
+    PermissionDenied,
+    /// Also used when an object exists in another tenant, so existence is not revealed.
+    #[error("resource not found")]
+    NotFound,
+    #[error("conflict: {0}")]
+    Conflict(String),
+    #[error("service unavailable: {0}")]
+    Unavailable(String),
+    #[error("internal error")]
+    Internal(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+impl AppError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Validation(_) => "VALIDATION_FAILED",
+            Self::Unauthenticated => "UNAUTHENTICATED",
+            Self::PermissionDenied => "PERMISSION_DENIED",
+            Self::NotFound => "NOT_FOUND",
+            Self::Conflict(_) => "CONFLICT",
+            Self::Unavailable(_) => "SERVICE_UNAVAILABLE",
+            Self::Internal(_) => "INTERNAL_ERROR",
+        }
+    }
+
+    pub fn status(&self) -> u16 {
+        match self {
+            Self::Validation(_) => 422,
+            Self::Unauthenticated => 401,
+            Self::PermissionDenied => 403,
+            Self::NotFound => 404,
+            Self::Conflict(_) => 409,
+            Self::Unavailable(_) => 503,
+            Self::Internal(_) => 500,
+        }
+    }
+
+    /// Text that is safe to show a client. Internal causes are never included.
+    pub fn public_message(&self) -> String {
+        match self {
+            Self::Validation(_) => "The request is not valid.".into(),
+            Self::Unauthenticated => "Authentication is required.".into(),
+            Self::PermissionDenied => "You do not have permission to do this.".into(),
+            Self::NotFound => "The resource was not found.".into(),
+            Self::Conflict(m) => m.clone(),
+            Self::Unavailable(_) => "The service is temporarily unavailable.".into(),
+            Self::Internal(_) => "An internal error occurred.".into(),
+        }
+    }
+
+    pub fn details(&self) -> Vec<ErrorDetail> {
+        match self {
+            Self::Validation(d) => d.clone(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefixed_ids_carry_prefix_and_are_unique() {
+        let a = prefixed_id("req");
+        let b = prefixed_id("req");
+        assert!(a.starts_with("req_"));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn organization_ids_are_time_ordered() {
+        let a = OrganizationId::new();
+        let b = OrganizationId::new();
+        assert!(a.0 <= b.0);
+    }
+
+    #[test]
+    fn tenant_context_exposes_only_its_organization() {
+        let org = OrganizationId::new();
+        assert_eq!(
+            TenantContext::from_authenticated(org).organization_id(),
+            org
+        );
+    }
+
+    #[test]
+    fn every_error_has_a_stable_code_and_status() {
+        let cases: Vec<(AppError, &str, u16)> = vec![
+            (AppError::Validation(vec![]), "VALIDATION_FAILED", 422),
+            (AppError::Unauthenticated, "UNAUTHENTICATED", 401),
+            (AppError::PermissionDenied, "PERMISSION_DENIED", 403),
+            (AppError::NotFound, "NOT_FOUND", 404),
+            (AppError::Conflict("x".into()), "CONFLICT", 409),
+            (
+                AppError::Unavailable("db".into()),
+                "SERVICE_UNAVAILABLE",
+                503,
+            ),
+            (AppError::Internal("boom".into()), "INTERNAL_ERROR", 500),
+        ];
+        for (err, code, status) in cases {
+            assert_eq!(err.code(), code);
+            assert_eq!(err.status(), status);
+        }
+    }
+
+    #[test]
+    fn internal_cause_never_reaches_the_public_message() {
+        let err = AppError::Internal("password=hunter2 in connection string".into());
+        assert!(!err.public_message().contains("hunter2"));
+        let err = AppError::Unavailable("postgres://u:secret@host".into());
+        assert!(!err.public_message().contains("secret"));
+    }
+
+    #[test]
+    fn validation_details_are_returned() {
+        let err = AppError::Validation(vec![ErrorDetail {
+            field: Some("name".into()),
+            issue: "required".into(),
+        }]);
+        assert_eq!(err.details().len(), 1);
+    }
+}
