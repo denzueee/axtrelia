@@ -1,0 +1,6 @@
+DROP TABLE IF EXISTS environments;
+DROP TABLE IF EXISTS projects;
+DROP TABLE IF EXISTS workspaces;
+DROP TABLE IF EXISTS role_bindings;
+DROP TABLE IF EXISTS memberships;
+DROP TABLE IF EXISTS users;
