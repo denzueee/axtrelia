@@ -4,10 +4,11 @@ Design and decisions live in `docs/` (start at [docs/README.md](docs/README.md))
 
 ## Workflow
 
-- Never push to `main`. Work on a branch named `<type>/<short-description>`, for example `feat/workflow-engine` or `fix/rls-policy`.
+- Branches: `main` holds released versions, `develop` is where work integrates. Never push to either directly. Work on a branch from `develop` named `<type>/<short-description>`, for example `feat/workflow-engine` or `fix/rls-policy`.
 - Keep changes small and focused: one concern per pull request, commits that build and pass tests on their own.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary` in the imperative mood, under 72 characters, with a body that explains why. Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`.
-- Open a pull request against `main` with a summary, what changed, how it was verified and what is not covered. CI must be green before merge. Squash-merge keeps history linear.
+- Open a pull request against `develop` with a summary, what changed, how it was verified and what is not covered. Review it, and merge only when CI is green (squash merge, delete the branch). Releases are a pull request from `develop` to `main` merged with a merge commit, then tagged `vX.Y.Z`.
+- Record user-visible changes in `CHANGELOG.md` under `Unreleased`.
 - Update the matching documentation in the same pull request: the docs in `docs/` for any contract or decision, this file for any workflow rule, and the README when layout or commands change.
 
 ## Checks
