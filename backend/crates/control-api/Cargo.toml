@@ -15,14 +15,13 @@ serde_json = "1.0.157"
 shared-kernel = { version = "0.1.0", path = "../shared-kernel" }
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "uuid"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal"] }
-tower = { version = "0.5.3", features = ["util"] }
-tower-http = { version = "0.7.1", features = ["request-id", "trace", "propagate-header"] }
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
-uuid = { version = "1.29.3", features = ["v7"] }
 
 [dev-dependencies]
 http-body-util = "0.1.5"
 reqwest = { version = "0.13.5", features = ["json"] }
 testcontainers = "0.27"
 testcontainers-modules = { version = "0.15.0", features = ["postgres"] }
+tower = { version = "0.5.3", features = ["util"] }
+uuid = { version = "1.29.3", features = ["v7"] }
