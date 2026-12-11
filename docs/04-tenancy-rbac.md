@@ -25,9 +25,9 @@ Physical topology (site, building, floor, area, asset, device, data point) is a 
 
 ## Isolation rules
 
-1. `organization_id` is derived from the authenticated session or service credential. It is never read from a request body or a path parameter used for authorization.
+1. A tenant context is created only after the server proves an **active membership** of the authenticated user in the requested organization. The organization may be named by the caller (path or header), but that is only a selector: it is never trusted without the membership lookup, and it is never read from a request body.
 2. Every repository function takes a `TenantContext` value. There is no constructor for it outside the auth middleware and the runtime job loader.
-3. Each database transaction sets `app.organization_id`; RLS policies compare it with the row column. A connection without the setting sees zero rows.
+3. Each database transaction sets `app.subject`, `app.user_id` and `app.organization_id` as transaction-local settings; RLS policies compare them with the rows. A connection without the settings sees zero rows. See 06-data-model.md.
 4. Background jobs, events, notifications and runtime messages carry `organization_id` and re-establish context before work.
 5. Objects fetched by ID are checked against the context. A mismatch returns `404`, not `403`, to avoid confirming existence.
 6. Cache keys, object-storage paths and secret paths are prefixed by organization.
