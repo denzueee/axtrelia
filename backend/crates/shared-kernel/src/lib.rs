@@ -55,6 +55,7 @@ uuid_id!(
 uuid_id!(WorkspaceId);
 uuid_id!(ProjectId);
 uuid_id!(EnvironmentId);
+
 /// Proof of which tenant a piece of work belongs to.
 /// Built only from an authenticated credential or a runtime job, never from request input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

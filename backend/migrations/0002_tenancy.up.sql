@@ -106,10 +106,18 @@ CREATE POLICY identity_and_membership ON users
 -- the current organization. Rows can only be written inside the current organization.
 ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memberships FORCE ROW LEVEL SECURITY;
-CREATE POLICY own_and_organization ON memberships
+CREATE POLICY read_own_and_organization ON memberships FOR SELECT
   USING (
     organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid
     OR user_id = NULLIF(current_setting('app.user_id', true), '')::uuid
+  );
+CREATE POLICY add_in_organization ON memberships FOR INSERT
+  WITH CHECK (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid);
+-- A caller can never change its own membership (for example reactivate itself).
+CREATE POLICY change_others_in_organization ON memberships FOR UPDATE
+  USING (
+    organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid
+    AND user_id IS DISTINCT FROM NULLIF(current_setting('app.user_id', true), '')::uuid
   )
   WITH CHECK (organization_id = NULLIF(current_setting('app.organization_id', true), '')::uuid);
 GRANT SELECT, INSERT, UPDATE ON users TO axtrelia_app;

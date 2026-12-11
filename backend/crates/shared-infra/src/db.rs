@@ -27,18 +27,22 @@ pub async fn migrate(migration_database_url: &str) -> Result<(), sqlx::Error> {
 }
 
 /// What the database is told about the caller for the length of one transaction.
-/// Every field is set by the server after verification, never copied from a request.
+///
+/// The fields are private on purpose. Only the authentication layer may call [`identity`] or
+/// [`member`] and only with values it has verified (the subject from a validated token, the
+/// user id from `users::find_or_create` for that subject). The database trusts these settings.
+///
+/// [`identity`]: RlsContext::identity
+/// [`member`]: RlsContext::member
 #[derive(Debug, Clone, Default)]
 pub struct RlsContext {
-    /// Verified OIDC subject.
-    pub subject: Option<String>,
-    /// User row resolved from the subject.
-    pub user_id: Option<Uuid>,
-    /// Organization the caller works in, after a membership in it was proven.
-    pub organization: Option<TenantContext>,
+    subject: Option<String>,
+    user_id: Option<Uuid>,
+    organization: Option<TenantContext>,
 }
 
 impl RlsContext {
+    /// Only a verified subject: enough to find or create the caller's own user row.
     pub fn subject(subject: impl Into<String>) -> Self {
         Self {
             subject: Some(subject.into()),
@@ -46,16 +50,28 @@ impl RlsContext {
         }
     }
 
-    pub fn tenant(ctx: TenantContext) -> Self {
+    /// A resolved user, before an organization is chosen: enough to list the caller's own
+    /// memberships and so prove access to an organization.
+    pub fn identity(subject: impl Into<String>, user_id: Uuid) -> Self {
         Self {
-            organization: Some(ctx),
-            ..Self::default()
+            subject: Some(subject.into()),
+            user_id: Some(user_id),
+            organization: None,
         }
     }
 
-    pub fn member(user_id: Uuid, ctx: TenantContext) -> Self {
+    /// A resolved user working inside one organization whose membership was proven.
+    pub fn member(subject: impl Into<String>, user_id: Uuid, ctx: TenantContext) -> Self {
         Self {
+            subject: Some(subject.into()),
             user_id: Some(user_id),
+            organization: Some(ctx),
+        }
+    }
+
+    /// Work that has no user, such as a runtime job for one organization.
+    pub fn tenant(ctx: TenantContext) -> Self {
+        Self {
             organization: Some(ctx),
             ..Self::default()
         }
