@@ -17,7 +17,7 @@ Universal system integration and orchestration platform: connect industrial devi
 | Path | Content |
 |---|---|
 | `docs/` | Design documents: requirements, architecture, decisions, contracts. Start at [docs/README.md](docs/README.md) |
-| `backend/` | Rust workspace: `shared-kernel`, `authz`, `shared-infra` (database helpers), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
+| `backend/` | Rust workspace: `shared-kernel`, `authz`, `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
 | `compose.yaml`, `infra/` | Local PostgreSQL and its role setup for development |
 
 ## Development

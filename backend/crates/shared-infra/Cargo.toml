@@ -11,3 +11,4 @@ workspace = true
 [dependencies]
 shared-kernel = { version = "0.1.0", path = "../shared-kernel" }
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "uuid"] }
+uuid = "1.29.3"
