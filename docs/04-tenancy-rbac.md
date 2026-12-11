@@ -1,0 +1,105 @@
+# 04 - Tenancy and RBAC
+
+## Hierarchy (software resources)
+
+```
+Account            billing owner; may own several organizations
+ └─ Organization   = tenant, isolation boundary
+     └─ Workspace  grouping of projects and shared resources
+         └─ Project
+             └─ Environment   dev, staging, production (configurable names, fixed kinds)
+```
+
+Physical topology (site, building, floor, area, asset, device, data point) is a separate tree owned by the organization and linked to projects. It is not part of the software hierarchy.
+
+## Ownership and sharing
+
+| Resource | Owner level | Shared down | Shared across |
+|---|---|---|---|
+| Connector install | organization | all workspaces | no |
+| Connection | project (default) | no | another project only by explicit share grant, recorded in audit |
+| Secret | environment | no | no |
+| Notification provider config | organization or project | inherited by default | mandatory org policies cannot be overridden below |
+| Workflow | project | no | sub-workflow reference needs a grant |
+| Asset topology | organization | readable by project links | no |
+
+## Isolation rules
+
+1. `organization_id` is derived from the authenticated session or service credential. It is never read from a request body or a path parameter used for authorization.
+2. Every repository function takes a `TenantContext` value. There is no constructor for it outside the auth middleware and the runtime job loader.
+3. Each database transaction sets `app.organization_id`; RLS policies compare it with the row column. A connection without the setting sees zero rows.
+4. Background jobs, events, notifications and runtime messages carry `organization_id` and re-establish context before work.
+5. Objects fetched by ID are checked against the context. A mismatch returns `404`, not `403`, to avoid confirming existence.
+6. Cache keys, object-storage paths and secret paths are prefixed by organization.
+
+## Roles (defaults, copyable into custom roles)
+
+Platform Super Admin is a platform-operator role outside tenants and has no data access without a logged break-glass grant `[rec]`.
+
+| Role | Intent |
+|---|---|
+| Organization Owner | everything in the organization, including deletion and billing link |
+| Organization Admin | manage members, workspaces, policies; no secret values |
+| Workspace Admin | manage a workspace and its projects |
+| Project Admin | manage a project |
+| Integration Developer | design connections and workflows, test in dev and staging |
+| Operator | run, pause, acknowledge; read-only on definitions |
+| Security Administrator | policies, access reviews, secrets metadata, audit |
+| Auditor | read audit and configuration, no changes |
+| Analyst | read data and executions |
+| Viewer | read dashboards and metadata, never secret values |
+
+## Permission catalogue (excerpt, extended as modules land)
+
+`resource.action` names. The catalogue lives in code and is exported to the UI; custom roles pick from it and cannot invent entries.
+
+organization.view, organization.manage, workspace.create, workspace.delete, project.create, project.manage, connection.view, connection.create, connection.update, connection.delete, connection.test, secret.view_metadata, secret.manage, integration.design, integration.test, integration.publish, workflow.execute, workflow.approve, deployment.create, deployment.promote, deployment.rollback, device.view, device.manage, device.command.read, device.command.write, api.publish, api.consumer.manage, notification.manage, notification.test, audit.view, security.policy.manage.
+
+## Matrix (D = default grant, - = none, S = scoped, e.g. non-production only)
+
+| Permission | OrgOwner | OrgAdmin | ProjAdmin | IntegDev | Operator | SecAdmin | Auditor | Viewer |
+|---|---|---|---|---|---|---|---|---|
+| connection.view | D | D | D | D | D | D | D | D |
+| connection.create/update | D | D | D | S | - | - | - | - |
+| connection.test | D | D | D | S | S | - | - | - |
+| secret.view_metadata | D | D | D | D | - | D | D | - |
+| secret.manage | D | - | D | S | - | D | - | - |
+| integration.design | D | D | D | D | - | - | - | - |
+| integration.publish | D | D | D | S (non-prod) | - | - | - | - |
+| workflow.execute | D | D | D | S | D | - | - | - |
+| workflow.approve | D | - | D | - | - | D | - | - |
+| deployment.create | D | D | D | S (non-prod) | - | - | - | - |
+| deployment.promote (prod) | D | - | D | - | - | - | - | - |
+| deployment.rollback | D | D | D | - | D | - | - | - |
+| device.view | D | D | D | D | D | - | D | D |
+| device.command.read | D | D | D | D | D | - | - | - |
+| device.command.write | explicit grant plus policy plus approval, never default | | | | | | | |
+| notification.manage | D | D | D | S | - | - | - | - |
+| audit.view | D | D | - | - | - | D | D | - |
+| security.policy.manage | D | - | - | - | - | D | - | - |
+
+Hard rules:
+
+- IntegDev never receives production deployment by default.
+- Operator never edits definitions.
+- No role returns secret values through the API. Only the runtime resolves them.
+- A grant has an optional expiry. Sensitive actions (production promote, device write) need a second approver who is not the requester.
+- Deny wins over allow, and deny exists only for named guard rules.
+- Service accounts get a scope, an expiry and a role subset; they cannot hold more than their creator.
+
+## Required negative tests (CI)
+
+| ID | Case | Expect |
+|---|---|---|
+| N-01 | User of org A requests an org B connection by ID | 404 |
+| N-02 | Body contains another `organization_id` | ignored; context wins |
+| N-03 | Viewer GETs a connection with secrets | secret fields absent |
+| N-04 | IntegDev calls production promote | 403, audit entry |
+| N-05 | Operator PUTs a workflow | 403 |
+| N-06 | Expired role grant | 403 |
+| N-07 | Background job started for org A reads org B table | zero rows (RLS) |
+| N-08 | Service account exceeds creator's permissions | rejected at creation |
+| N-09 | Request without tenant setting hits DB | zero rows, error logged |
+| N-10 | Device write without approval | blocked, audit entry |
+
+Every new endpoint adds its row to a generated permission test table; the build fails when an endpoint has no declared permission.

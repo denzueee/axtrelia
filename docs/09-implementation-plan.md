@@ -1,0 +1,68 @@
+# 09 - Implementation plan
+
+Rule: no module is built before the first vertical slice needs it. A feature is not complete because its UI exists; it needs API, authorization, audit, tests and docs.
+
+## Environment facts (checked 2026-12-12)
+
+Rust 1.99.1, Node 24.15.0, pnpm 12.4.1, Docker 29.7.2 are installed. `psql` is missing; use the PostgreSQL container's client. FigCraft 0.20.0 CLI is installed with `mcp` and `run` commands. `axtrelia/` is empty and not a git repository; initialise git only after the owner agrees.
+
+## Milestones
+
+| M | Goal | Done when (evidence) |
+|---|---|---|
+| M0 | Repo skeleton, CI, lint, formatting, dev compose with PostgreSQL | CI green on an empty workspace; migrations apply; RLS-lint test passes |
+| M1 | Tenancy and authz core: organization, workspace, project, environment, memberships, roles, audit; IdP spike decided | N-01 to N-09 pass; every endpoint declares a permission |
+| M2 | Plugin SDKs and registry; REST connector as the first plugin | conformance suite runs; adding a stub plugin touches only its crate and the registry line |
+| M3 | Secrets and connections: schema-driven form, test with classified errors | secret never returned (test); form renders from manifest only |
+| M4 | Modbus TCP read connector and device registry, simulator-based tests | register read against simulator; byte/word order cases tested |
+| M5 | Canonical event, mapping, minimal workflow engine, execution history | kill-mid-run test recovers; duplicate delivery produces one side effect |
+| M6 | Notification subsystem with Telegram and webhook providers, routing, delivery states | provider conformance; failure and retry paths tested |
+| M7 | **Slice complete:** Modbus → threshold → CRM REST (mock) → Telegram, via UI, with audit | demo script plus automated end-to-end test, tenant B cannot see tenant A's run |
+| M8 | Workflow designer UI, versions, staging and production with approval | approval and rollback tests |
+| M9 | Edge runtime, signed bundles, offline buffer | outage and duplicate tests |
+| M10 | Discord, SMTP, PostgreSQL connector, GraphQL read API (Scenarios 2 and 3) | all three MVP scenarios pass |
+
+M7 is the checkpoint: review contracts against what the slice taught before building M8 onward.
+
+## Admission rule for new connectors and providers
+
+A new one enters the plan only with: a named user need, a verified protocol or API reference, a simulator or sandbox for CI, an owner for maintenance, and a security note (egress, writes, credentials).
+
+## Spikes before committing (each timeboxed, each leaves a short note under `docs/research/`)
+
+1. FigCraft: can `mcp` or `run` build components, variables and a prototype scripted from the CLI? Output decides how much design work is automated.
+2. Identity: compare OIDC providers.
+3. Workflow durability: prototype the PostgreSQL step-persistence design and a crash test.
+4. Wasmtime component host with async Rust (only when third-party plugins become real).
+5. Authorization engine: custom evaluator vs Cedar or similar.
+6. Edge signing algorithm and key custody.
+
+## Quality gates
+
+Rust: rustfmt, `clippy -D warnings`, unit and integration tests against a real PostgreSQL container, `cargo-deny`, `cargo-audit`. Frontend: ESLint, Prettier, `tsc`, component tests, Playwright end-to-end for the slice, axe accessibility checks. Contract: generated OpenAPI diffed in CI to flag breaking changes. Performance acceptance numbers wait for a workload model; none are set here.
+
+## Test strategy (required for every milestone)
+
+| Level | What it proves | Rule |
+|---|---|---|
+| Unit | one function or type, no I/O | next to the code; fast; no database |
+| Integration | a module against real PostgreSQL (testcontainers), real RLS, real migrations | no database mocks; the app connects as the restricted role, never the owner |
+| End-to-end | a real server on a real socket, real HTTP client; later also the browser (Playwright) | at least one per user-visible capability and per scenario |
+| Negative | what must fail: cross-tenant, missing permission, expired grant, unsafe input | every endpoint declares its permission and appears in the generated permission table |
+| Conformance | each connector and provider passes the SDK suite | registry test iterates all registered plugins |
+
+A milestone is done only when its tests exist at every level that applies, pass in CI, and its doc is updated.
+
+## Design track (FigCraft, runs beside the milestones)
+
+| D | Work | Needed before |
+|---|---|---|
+| D1 | Spike: script components, variables and a prototype through `figcraft-cli run` or `mcp`; record what works | any other design work |
+| D2 | Brand: logo directions, selected mark, icon, favicon, colour and type tokens; name clearance first | public launch |
+| D3 | Slice screens: sign-in, organization and project, connections wizard, workflow designer, notification setup, execution inspector, alerts | M8 |
+| D4 | Remaining screens and the clickable prototype | M10 and beyond |
+
+Mockups are specified screen by screen (route, states, permissions, API calls) so React components can follow them.
+## Documentation upkeep
+
+Any change to a contract in 05, 06 or 07 updates the doc in the same pull request, and an ADR when the decision changes.
