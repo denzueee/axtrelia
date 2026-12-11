@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, header::HeaderName};
@@ -13,6 +15,22 @@ use crate::error::{ApiError, REQUEST_ID, ok};
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
+    /// Upper bound for the readiness probe, so it answers even when the database hangs.
+    pub ready_timeout: Duration,
+}
+
+impl AppState {
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            ready_timeout: Duration::from_secs(2),
+        }
+    }
+
+    pub fn with_ready_timeout(mut self, timeout: Duration) -> Self {
+        self.ready_timeout = timeout;
+        self
+    }
 }
 
 pub fn router(state: AppState) -> Router {
@@ -59,9 +77,10 @@ async fn healthz() -> impl IntoResponse {
 
 /// Readiness: the database answers.
 async fn readyz(State(state): State<AppState>) -> Result<impl IntoResponse, ApiError> {
-    sqlx::query_scalar::<_, i32>("SELECT 1")
-        .fetch_one(&state.pool)
+    let probe = sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(&state.pool);
+    tokio::time::timeout(state.ready_timeout, probe)
         .await
+        .map_err(|_| ApiError(AppError::Unavailable("database probe timed out".into())))?
         .map_err(|e| ApiError(AppError::Unavailable(e.to_string())))?;
     Ok(ok(json!({ "status": "ready" })))
 }

@@ -13,7 +13,7 @@ fn app() -> axum::Router {
     let pool = PgPoolOptions::new()
         .connect_lazy("postgres://nobody@127.0.0.1:1/none")
         .unwrap();
-    router(AppState { pool })
+    router(AppState::new(pool))
 }
 
 async fn call(req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, Value) {
@@ -92,4 +92,27 @@ async fn readiness_fails_closed_when_the_database_is_unreachable() {
         !text.contains("127.0.0.1"),
         "connection details must not leak: {text}"
     );
+}
+
+#[tokio::test]
+async fn readiness_answers_within_its_timeout_when_the_database_hangs() {
+    // A server that accepts connections and never speaks: the probe would wait forever.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            held.push(stream);
+        }
+    });
+    let pool = PgPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_secs(30))
+        .connect_lazy(&format!("postgres://u@{addr}/db"))
+        .unwrap();
+    let state = AppState::new(pool).with_ready_timeout(std::time::Duration::from_millis(300));
+
+    let started = std::time::Instant::now();
+    let res = router(state).oneshot(get("/readyz")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }

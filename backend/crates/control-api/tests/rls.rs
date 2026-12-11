@@ -179,3 +179,21 @@ async fn the_application_role_cannot_bypass_row_level_security() {
             .unwrap();
     assert!(!is_super && !bypass);
 }
+
+#[tokio::test]
+async fn the_startup_check_accepts_the_app_role_and_rejects_an_owner() {
+    let db = TestDb::start().await;
+    assert!(
+        control_api::db::ensure_restricted_role(&db.app)
+            .await
+            .is_ok()
+    );
+    let err = control_api::db::ensure_restricted_role(&db.admin)
+        .await
+        .unwrap_err();
+    assert!(err.contains("bypass row-level security"));
+    assert!(
+        !err.contains("postgres://"),
+        "the message must not leak connection details"
+    );
+}

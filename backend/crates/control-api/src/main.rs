@@ -37,14 +37,33 @@ async fn serve() -> Result<(), String> {
     let pool = db::connect(&cfg.database_url)
         .await
         .map_err(|e| format!("database: {e}"))?;
+    db::ensure_restricted_role(&pool).await?;
     let listener = tokio::net::TcpListener::bind(cfg.bind_addr)
         .await
         .map_err(|e| format!("bind: {e}"))?;
     tracing::info!(addr = %cfg.bind_addr, "listening");
-    axum::serve(listener, router(AppState { pool }))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
+    axum::serve(listener, router(AppState::new(pool)))
+        .with_graceful_shutdown(shutdown_signal())
         .await
         .map_err(|e| format!("server: {e}"))
+}
+
+/// Resolves on Ctrl-C or, on Unix, on SIGTERM (what containers and orchestrators send).
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            s.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
 }

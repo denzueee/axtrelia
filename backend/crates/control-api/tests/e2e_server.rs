@@ -17,10 +17,7 @@ async fn spawn(state: AppState) -> String {
 #[tokio::test]
 async fn server_reports_live_and_ready_against_a_real_database() {
     let db = TestDb::start().await;
-    let base = spawn(AppState {
-        pool: db.app.clone(),
-    })
-    .await;
+    let base = spawn(AppState::new(db.app.clone())).await;
 
     let live: Value = reqwest::get(format!("{base}/healthz"))
         .await
@@ -39,10 +36,7 @@ async fn server_reports_live_and_ready_against_a_real_database() {
 #[tokio::test]
 async fn readiness_turns_unavailable_when_the_database_goes_away_and_liveness_stays_up() {
     let db = TestDb::start().await;
-    let base = spawn(AppState {
-        pool: db.app.clone(),
-    })
-    .await;
+    let base = spawn(AppState::new(db.app.clone())).await;
     db.app.close().await;
 
     let ready = reqwest::get(format!("{base}/readyz")).await.unwrap();

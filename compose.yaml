@@ -10,5 +10,6 @@ services:
       - "127.0.0.1:20052:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres-init:/docker-entrypoint-initdb.d:ro
 volumes:
   pgdata:
