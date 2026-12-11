@@ -5,7 +5,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
-- uthz crate: permission catalogue, default roles and a pure, fail-closed decision function with scope, expiry, non-production restriction and approval rules.
+- `authz` crate: permission catalogue, default roles and a pure, fail-closed decision function with scope, expiry, non-production restriction and approval rules.
 
 ## [0.1.0] - 2026-12-12
 
