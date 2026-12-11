@@ -1,0 +1,83 @@
+# 07 - API conventions
+
+Illustrative contracts. The OpenAPI file generated from the code becomes the source of truth once it exists.
+
+## Basics
+
+- Base path `/api/v1`. Breaking change means a new major version; additive changes stay in v1.
+- JSON, `snake_case` fields, RFC 3339 timestamps in UTC, prefixed string IDs.
+- Auth: OIDC access token for users, API key or client credentials for service accounts. Tenant comes from the credential (see 04).
+- Every response carries `request_id`, also sent as `X-Request-Id`.
+- Mutations accept `Idempotency-Key`; the server stores the result for a retention window and replays it.
+
+## Envelopes
+
+```json
+{ "data": { "id": "conn_01J...", "name": "Jakarta Building Modbus", "status": "healthy" },
+  "meta": { "request_id": "req_01J..." } }
+```
+
+```json
+{ "error": { "code": "CONNECTION_AUTH_FAILED", "message": "The connection authentication failed.",
+             "details": [{ "field": "auth.password", "issue": "rejected_by_server" }],
+             "request_id": "req_01J..." } }
+```
+
+Lists: `GET /projects/{id}/connections?limit=50&cursor=...&sort=-created_at&filter[status]=healthy` returns `data: []`, `meta.next_cursor`. Cursor pagination only.
+
+## Status and error codes
+
+| HTTP | Use |
+|---|---|
+| 400 / 422 | malformed / schema or business validation failure (`VALIDATION_FAILED`, with `details`) |
+| 401 | missing or invalid credential (`UNAUTHENTICATED`) |
+| 403 | authenticated, permission missing (`PERMISSION_DENIED`) |
+| 404 | not found or not in your tenant (`NOT_FOUND`) |
+| 409 | version or state conflict (`CONFLICT`) |
+| 429 | rate limit, with `Retry-After` |
+| 502 / 504 | upstream target failure / timeout, with the connector error class |
+
+Codes are stable strings, upper snake case, listed in the OpenAPI document. Error messages are safe to show and never include secrets or internal paths.
+
+## Endpoint groups (MVP)
+
+| Group | Examples | Permission |
+|---|---|---|
+| Auth and profile | `GET /me`, `GET /me/memberships` | authenticated |
+| Org structure | `POST /organizations/{id}/workspaces`, `POST /workspaces/{id}/projects` | `workspace.create`, `project.create` |
+| Members and roles | `POST /organizations/{id}/invitations`, `PUT /role-bindings` | `organization.manage` |
+| Catalogue | `GET /connectors`, `POST /connector-installs` | `organization.manage` |
+| Connections | `POST /projects/{id}/connections`, `POST /connections/{id}/test` | `connection.create`, `connection.test` |
+| Devices | `POST /connections/{id}/discover`, `POST /assets`, `POST /data-points` | `device.manage` |
+| Workflows | `POST /workflows`, `POST /workflows/{id}/versions`, `POST /workflows/{id}/test` | `integration.design`, `integration.test` |
+| Deployments | `POST /deployments`, `POST /deployments/{id}/approve`, `POST /deployments/{id}/rollback` | `deployment.create`, `workflow.approve`, `deployment.rollback` |
+| Executions | `GET /executions`, `GET /executions/{id}` | `workflow.execute` or read scope |
+| Notifications | `GET /notification-providers`, `POST /channels`, `POST /channels/{id}/test` | `notification.manage`, `notification.test` |
+| Alerts | `GET /alerts`, `POST /alerts/{id}/acknowledge`, `/resolve` | operator scope |
+| Audit | `GET /audit-events` | `audit.view` |
+
+Each endpoint in code declares its permission, tenant scope, request and response types, and error set in one macro or attribute. The build fails if one is missing.
+
+## Sample: test a connection
+
+`POST /api/v1/connections/conn_01J.../test` → `200`
+
+```json
+{ "data": { "ok": false, "error_class": "timeout", "retryable": true,
+            "checked_at": "2026-12-12T08:00:00Z", "latency_ms": null },
+  "meta": { "request_id": "req_01J..." } }
+```
+
+A failing test is a successful call with `ok: false`; the HTTP error is reserved for problems with the request itself.
+
+## Sample: sensitive operation
+
+`POST /deployments` to a production environment returns `202` with `status: "pending_approval"`. The approver calls `POST /deployments/{id}/approve`; the requester receives `403 SELF_APPROVAL_NOT_ALLOWED`.
+
+## Frontend mapping and mock states
+
+Every UI feature maps to one row above. The mock layer (MSW) serves success, validation failure (422), permission denied (403), cross-tenant (404), network failure, empty and slow-loading states from the same OpenAPI examples, so prototype screens and tests use identical contracts.
+
+## GraphQL read API (published)
+
+Single schema composed from the canonical model for one organization. This is composition inside AXTRELIA, not GraphQL Federation: there are no independent subgraph services. Depth, complexity and rate limits are mandatory, introspection is off for anonymous clients, and each field resolver checks the same permissions as the REST layer.

@@ -1,0 +1,64 @@
+# 03 - Architecture decision records
+
+Format: context, decision, alternatives, consequences, status. All are **proposed** until the owner accepts them.
+
+## ADR-001 Modular monolith for the control plane
+- Context: one small team, strong consistency needs across tenancy, authz and audit.
+- Decision: one deployable, one crate per module, enforced boundaries. Runtime is a separate binary.
+- Alternatives: microservices per domain (more ops, distributed transactions), single crate (boundaries erode).
+- Consequences: simple deployment; a module can be extracted later because it already talks through traits.
+
+## ADR-002 PostgreSQL as the primary store
+- Decision: PostgreSQL for operational data, outbox queue and (MVP) partitioned telemetry. Row-level security as defense in depth.
+- Alternatives: a separate broker and time-series DB from day one (more parts to run).
+- Consequences: one backup story. Revisit telemetry and queueing when measurements say so (ADR-011).
+
+## ADR-003 Rust stack candidates
+- Decision `[rec]`: Tokio, Axum, Tower, SQLx (compile-checked SQL, no ORM), Serde, tracing and OpenTelemetry, utoipa for OpenAPI.
+- Alternatives: SeaORM (more abstraction, less visible SQL).
+- Consequences: versions are chosen at scaffold time after reading each crate's current docs. `tokio-modbus` is the Modbus candidate: MIT/Apache-2.0, TCP client and server `[verified]`; release cadence `[unverified]`.
+
+## ADR-004 Identity from an OIDC provider
+- Decision: AXTRELIA stores user profile links and memberships, not passwords. Login, MFA, email verification and password reset belong to the IdP.
+- Alternatives: own identity system (large security surface).
+- Consequences: depends on the IdP choice (spike: compare two or three OIDC providers). SAML arrives with the IdP, not with AXTRELIA code.
+
+## ADR-005 Plugin isolation
+- Options: compile-time, native dynamic libraries, WASM components, external processes.
+- Decision `[rec]`:
+  - **First-party connectors and providers: compile-time crates.** Safest and simplest.
+  - **Third-party, compute or HTTP-only: WASM components in Wasmtime** (later). Wasmtime lists the component model as Tier 1 `[verified]`; the Rust async host cost is `[poc]`.
+  - **Third-party needing raw sockets or OS access: separate process** with a gRPC contract and OS-level limits (later).
+  - **Native dynamic libraries: rejected** (no isolation, ABI fragility).
+- Consequences: "register without editing core" means one registration line in a composition root for compiled plugins. Accepted trade-off.
+
+## ADR-006 Workflow engine
+- Decision `[rec]`: small custom durable engine. Execution state is persisted per node step; side effects use idempotency keys; retries and timeouts live in one shared policy module.
+- Alternatives: Temporal (powerful, heavy to run, offline edge not its target `[unverified]`), n8n or Node-RED embedding (licence and multi-tenancy limits `[unverified]`).
+- Consequences: we own correctness. Mandatory chaos tests (kill mid-step, duplicate delivery). Node set stays small. No arbitrary code node in MVP.
+
+## ADR-007 Organization equals tenant
+- Decision: Account (billing owner) contains one or more Organizations. Organization is the tenant and the isolation boundary. Workspace, project and environment are inside it.
+- Consequences: `organization_id` on every tenant table. Cross-organization sharing is not supported in MVP.
+
+## ADR-008 Shared database with tenant_id and RLS
+- Alternatives: schema per tenant, database per tenant.
+- Decision: shared schema, `organization_id` column, RLS policies keyed on a session setting, plus application checks.
+- Migration path: large or regulated tenants can move to a dedicated database because every row already carries `organization_id`.
+- Consequences: every query runs inside a transaction that sets the tenant context; a lint or test fails any table lacking the column or policy.
+
+## ADR-009 Authorization model
+- Decision: RBAC with scope binding on the resource hierarchy, a small set of attribute conditions (environment, device class), explicit deny only for named guard rules (production device write). Behind an `Authorizer` trait so the engine can change.
+- Alternatives: Cedar, OpenFGA, Casbin `[unverified]`: evaluate in a spike once the permission catalogue stabilizes.
+
+## ADR-010 Secrets
+- Decision: envelope encryption. Per-organization data key encrypted by a KMS key; ciphertext in PostgreSQL with version; plaintext only inside the runtime or the request that needs it. No custom cryptography; use audited libraries and the cloud KMS.
+- Alternatives: HashiCorp Vault (strong, another system to run; reconsider for self-hosted enterprise).
+
+## ADR-011 Queue and event transport
+- Decision: MVP uses a PostgreSQL outbox with `FOR UPDATE SKIP LOCKED` workers. Introduce NATS JetStream or similar only if measurement shows PostgreSQL queueing is the bottleneck or edge fan-in needs it.
+- Consequences: fewer moving parts now; migration is behind a `JobQueue` trait.
+
+## ADR-012 API and frontend contracts
+- Decision: OpenAPI generated from Rust handlers; TypeScript client generated from it; forms for connectors and providers rendered from their JSON Schemas. Frontend: Vite, React Router, TanStack Query, React Hook Form with Zod where hand-written, React Flow for the canvas `[rec]`. Zustand only if shared client state appears.
+- Consequences: no manually duplicated DTOs. The schema-form package is the only place that interprets JSON Schema.
