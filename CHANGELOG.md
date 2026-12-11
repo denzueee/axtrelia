@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). While the major version is 0, anything may change.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-12
+
+### Added
+- Foundation design documents: requirements, architecture, ADR-001 to ADR-012, tenancy and RBAC, plugin contracts, data model, API conventions, security baseline, implementation plan.
+- Rust workspace with `shared-kernel` (identifiers, tenant context, error taxonomy) and `control-api` (`/healthz`, `/readyz`, request ids, standard envelopes).
+- First migration: `organizations` and `audit_log` with forced, fail-closed row-level security and an append-only audit log for the application role.
+- Startup check that refuses a database role able to bypass row-level security.
+- CI: format, clippy, tests (unit, integration on PostgreSQL in Docker, end-to-end) and a `cargo-deny` supply-chain check.
+- Local development database and role setup (`compose.yaml`, `infra/`).
+
+[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/denzueee/axtrelia/releases/tag/v0.1.0

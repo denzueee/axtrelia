@@ -1,12 +1,22 @@
 # Contributing
 
-Design and decisions live in `docs/` (start at `docs/README.md`). Contracts are version 0 until the first vertical slice proves them.
+Design and decisions live in `docs/` (start at [docs/README.md](docs/README.md)). Contracts are version 0 until the first vertical slice proves them.
+
+## Workflow
+
+- Branches: `main` holds released versions, `develop` is where work integrates. Never push to either directly. Work on a branch from `develop` named `<type>/<short-description>`, for example `feat/workflow-engine` or `fix/rls-policy`.
+- Keep changes small and focused: one concern per pull request, commits that build and pass tests on their own.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary` in the imperative mood, under 72 characters, with a body that explains why. Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`.
+- Open a pull request against `develop` with a summary, what changed, how it was verified and what is not covered. Review it, and merge only when CI is green (squash merge, delete the branch). Releases are a pull request from `develop` to `main` merged with a merge commit, then tagged `vX.Y.Z`.
+- Record user-visible changes in `CHANGELOG.md` under `Unreleased`.
+- Update the matching documentation in the same pull request: the docs in `docs/` for any contract or decision, this file for any workflow rule, and the README when layout or commands change.
 
 ## Checks
 
 - Rust, same as CI: `cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features`
 - Integration tests start PostgreSQL through testcontainers, so Docker must be running.
-- Frontend: `pnpm lint && pnpm typecheck && pnpm test`, end-to-end with `pnpm e2e`.
+- Local database for manual work: `docker compose up -d postgres`.
+- Frontend (when it exists): `pnpm lint && pnpm typecheck && pnpm test`, end-to-end with `pnpm e2e`.
 
 ## Tests
 
@@ -18,5 +28,5 @@ A change is not done without the levels that apply to it: unit tests, integratio
 - Connectors and notification providers are independent crates implementing the SDK traits and passing the conformance suite. Protocol logic stays inside its crate.
 - No `unwrap`, `expect` or `panic` outside tests. No secret in logs, responses or the frontend.
 - Device writes stay disabled until approval, allowlist and audit are built.
-- Update the matching doc in `docs/` in the same change as a contract.
+- Migrations live in `backend/migrations`, one per change, as a pair `NNNN_name.up.sql` and `NNNN_name.down.sql` (sqlx requires every migration to be reversible once one is). Never edit a migration that has been applied elsewhere. The app never migrates itself on start; run `control-api migrate` with an owner role.
 - This repository is public: no secrets, customer data or private references.

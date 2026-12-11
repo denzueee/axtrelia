@@ -1,0 +1,23 @@
+# 10 - Open items and owner decisions
+
+## Needs the owner
+
+| # | Decision | Why it matters | Default if silent |
+|---|---|---|---|
+| 1 | Accept or change ADR-001 to ADR-012 | Everything after depends on them | Accepted on 2026-12-12 ("gass semua"), tests required at every level |
+| 2 | Clear the name before any public use: domain, WIPO, DJKI, package registries, social handles | A search sends the name to third parties and is outward-facing; the owner must agree first | Not run |
+| 3 | Brand and UI design in FigCraft (logo, design system, ~40 screens, prototype) | Large effort; FigCraft is early alpha `[verified]` | Not started; do spike 1 first |
+| 4 | Full competitor and market research | Needed before external positioning claims; big research, ask for the option (here, researcher agent, several models) | Not started; positioning stays hypothesis |
+| 5 | Public remote: owner, repository name, and the git identity used for commits | Commit history in a public repo shows author name and email permanently; a GitHub noreply address avoids that | Local repo only, no commits, no push |
+| 6 | Licence of the public repository (MIT, Apache-2.0, AGPL, source-available) | A public repo with no licence grants no rights; the choice shapes the business model | Undecided, `Cargo.toml` says UNLICENSED |
+| 7 | Target customer, pricing model, data residency, self-hosted licence | Shapes tenancy, retention and packaging | Undecided |
+| 8 | Cost model | Needs a workload model: devices, poll rate, executions per day, retention | Not produced |
+
+## Not verified in this pass
+
+OWASP API Security Top 10, SAMM, NIST and IEC 62443 content; ASVS requirement text and chapter count; tokio-modbus release cadence; Wasmtime security page and real async-host cost; Temporal Rust SDK maturity; competitor features, licences and prices; notification provider limits (Telegram, Discord, WhatsApp, SMTP, Slack, Teams); MiniJinja safety properties; Cedar, OpenFGA and Casbin fit; FigCraft MCP tool list.
+
+## Environment notes
+
+- This repository is public and independent. It must never contain secrets, customer data, or references to private systems.
+- Research notes live in `docs/research/`.

@@ -1,0 +1,99 @@
+# 06 - Data model (MVP core)
+
+PostgreSQL. IDs are UUIDv7 `[rec]` (time-ordered), exposed with a type prefix (`conn_...`). Every tenant table has `organization_id NOT NULL`, a foreign key to `organizations`, and an RLS policy. Soft delete only where audit needs it; otherwise real delete plus audit record.
+
+## Entity overview
+
+```
+accounts 1─* organizations 1─* workspaces 1─* projects 1─* environments
+organizations 1─* memberships *─1 users            roles 1─* role_permissions
+memberships *─* roles (role_bindings: scope_type, scope_id, expires_at)
+organizations 1─* connector_installs *─1 connectors(catalog)
+projects 1─* connections (connector_install_id, config jsonb, secret_refs)
+connections 1─* connection_shares (project_id)
+secrets (environment_id, name, version, ciphertext, key_id)
+sites/buildings/floors/areas ─ assets 1─* devices 1─* data_points (connection_id, mapping jsonb)
+workflows 1─* workflow_versions   deployments (environment_id, workflow_version_id, status, approvals)
+executions 1─* execution_steps (input_ref, output_ref, status, attempt)
+events (canonical envelope)   telemetry (partitioned)
+notification_providers 1─* channels   alert_rules  alerts  incidents  deliveries
+runtime_targets (kind cloud|edge, cert_fingerprint, last_seen)   audit_log (append only)
+```
+
+## Core DDL (excerpt)
+
+```sql
+CREATE TABLE organizations (
+  id uuid PRIMARY KEY, account_id uuid NOT NULL, name text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE projects (
+  id uuid PRIMARY KEY,
+  organization_id uuid NOT NULL REFERENCES organizations(id),
+  workspace_id uuid NOT NULL REFERENCES workspaces(id),
+  name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (organization_id, workspace_id, name)
+);
+ALTER TABLE projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE projects FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON projects
+  USING (organization_id = current_setting('app.organization_id', true)::uuid);
+
+CREATE TABLE connections (
+  id uuid PRIMARY KEY,
+  organization_id uuid NOT NULL REFERENCES organizations(id),
+  project_id uuid NOT NULL REFERENCES projects(id),
+  connector_id text NOT NULL, connector_version text NOT NULL,
+  name text NOT NULL,
+  config jsonb NOT NULL,            -- validated against the manifest schema, no secret values
+  secret_refs jsonb NOT NULL DEFAULT '{}',
+  policy jsonb NOT NULL DEFAULT '{"writes":"deny"}',
+  UNIQUE (organization_id, project_id, name)
+);
+
+CREATE TABLE audit_log (
+  id uuid PRIMARY KEY, organization_id uuid NOT NULL,
+  at timestamptz NOT NULL DEFAULT now(), actor_type text NOT NULL, actor_id uuid,
+  action text NOT NULL, resource_type text, resource_id uuid,
+  outcome text NOT NULL, request_id text, detail jsonb
+);
+-- append-only: the app role gets INSERT and SELECT only
+```
+
+The application connects as a role that is not the table owner and cannot bypass RLS. Migrations run as a separate role.
+
+## Data kinds
+
+| Kind | Where | Notes |
+|---|---|---|
+| Raw payload | object storage or `telemetry.raw` | kept per retention policy; referenced by event |
+| Protocol-native | event `native` field | register addresses, function codes, topic, headers |
+| Decoded | event `decoded` | typed values with units |
+| Canonical | `events`, `telemetry` | normalized, schema-versioned |
+| Business | workflow outputs, connection results | per execution step |
+| Execution record | `executions`, `execution_steps` | input and output stored by reference with redaction |
+| Audit | `audit_log` | append-only |
+
+### Event envelope (v1 draft)
+
+```json
+{ "id": "evt_...", "schema": "axtrelia.telemetry/1", "organization_id": "...",
+  "source": { "connection_id": "...", "device_id": "...", "data_point_id": "..." },
+  "occurred_at": "...", "received_at": "...",
+  "decoded": { "value": 24.5, "unit": "degC", "quality": "good" },
+  "native": { "protocol": "modbus-tcp", "unit_id": 1, "function": 3, "address": 100 },
+  "raw_ref": "obj://...", "idempotency_key": "...", "trace_id": "..." }
+```
+
+## Indexes (initial)
+
+Composite `(organization_id, <lookup column>)` on every tenant table; `(organization_id, project_id, name)` unique; telemetry `(organization_id, data_point_id, occurred_at DESC)` with range partitions by day or week; executions `(organization_id, workflow_id, started_at DESC)`; audit `(organization_id, at DESC)`. Add others only from query evidence.
+
+## Retention `[assume]`
+
+Defaults to confirm with owner and customers: raw payloads short, canonical telemetry medium, executions and deliveries medium, audit long. Retention is per organization, enforced by partition drop or scheduled delete. No numbers fixed here.
+
+## Migrations and backup
+
+SQLx migrations, forward-only, one per change, reviewed with the permission and RLS checklist. A CI test applies all migrations to an empty database and asserts every table with `organization_id` has RLS forced. Backups: managed PostgreSQL point-in-time recovery; restore drill before first customer. `[poc]`

@@ -1,0 +1,15 @@
+# Local development database. Values are for a laptop only, never for a shared environment.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: axtrelia
+    ports:
+      - "127.0.0.1:20052:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres-init:/docker-entrypoint-initdb.d:ro
+volumes:
+  pgdata:
