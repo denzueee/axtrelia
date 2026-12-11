@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["backend/crates/shared-kernel", "backend/crates/control-api", "backend/crates/authz"]
+members = ["backend/crates/shared-kernel", "backend/crates/control-api", "backend/crates/authz", "backend/crates/shared-infra", "backend/crates/test-support"]
 
 [workspace.package]
 edition = "2024"
