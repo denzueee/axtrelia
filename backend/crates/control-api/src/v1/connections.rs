@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use crate::access::{Tenant, audit_refusal};
 use crate::caller::Caller;
-use crate::error::{ApiError, current_request_id, ok};
+use crate::error::{ApiError, REQUEST_ID, current_request_id, ok};
 use crate::http::AppState;
 use crate::input::{ApiJson, clean_name, invalid};
 
@@ -118,6 +118,31 @@ fn settings_refused(error: ConfigError) -> ApiError {
     ApiError(AppError::Validation(details))
 }
 
+/// Whether any name or text in the settings holds a NUL.
+fn holds_nul(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text.contains('\0'),
+        Value::Array(items) => items.iter().any(holds_nul),
+        Value::Object(map) => map.iter().any(|(k, v)| k.contains('\0') || holds_nul(v)),
+        _ => false,
+    }
+}
+
+/// The database cannot hold a NUL, and a URL parser drops one, so such settings could reach a
+/// target and then fail to be recorded. They are refused before the connector sees them.
+fn check_settings(
+    connector: &dyn Connector,
+    config: &Value,
+    secrets: &Secrets,
+) -> Result<(), ApiError> {
+    if holds_nul(config) {
+        return Err(invalid("config", "must not contain a NUL character"));
+    }
+    connector
+        .validate(config, secrets)
+        .map_err(settings_refused)
+}
+
 /// A second permission on the same environment, refused and recorded like the first.
 async fn require(
     state: &AppState,
@@ -204,9 +229,11 @@ pub async fn create(
     if !draft.credentials.is_empty() {
         require(&state, &caller, &tenant, SECRET_MANAGE).await?;
     }
-    connector
-        .validate(&draft.config, &body_secrets(&draft.credentials))
-        .map_err(settings_refused)?;
+    check_settings(
+        connector.as_ref(),
+        &draft.config,
+        &body_secrets(&draft.credentials),
+    )?;
 
     let manifest = connector.manifest().spec();
     let credentials = to_credentials(&draft.credentials);
@@ -271,10 +298,16 @@ pub async fn update(
         None if config.is_some() && current.credentials.is_empty() => Some(Secrets::new()),
         None => None,
     };
+    // Settings that pass here are now those of the installed version.
+    let mut version = None;
     if let Some(secrets) = checked {
-        connector(&state, &current.connector_id)?
-            .validate(config.unwrap_or(&current.config), &secrets)
-            .map_err(settings_refused)?;
+        let connector = connector(&state, &current.connector_id)?;
+        check_settings(
+            connector.as_ref(),
+            config.unwrap_or(&current.config),
+            &secrets,
+        )?;
+        version = Some(connector.manifest().spec().version.clone());
     }
 
     let credentials = body.credentials.as_ref().map(to_credentials);
@@ -289,6 +322,7 @@ pub async fn update(
             config,
             writes: body.writes,
             credentials: credentials.as_deref(),
+            connector_version: version.as_deref(),
         },
         Actor {
             user: caller.user.id,
@@ -375,7 +409,7 @@ fn test_json(result: &Result<(), ConnectorError>, started: StdInstant) -> Value 
 
 async fn record_test(
     state: &AppState,
-    caller: &Caller,
+    user: Uuid,
     tenant: &Tenant,
     connection: Option<Uuid>,
     result: &Result<(), ConnectorError>,
@@ -389,7 +423,7 @@ async fn record_test(
         &AuditEvent {
             organization_id: tenant.organization,
             actor_type: "user",
-            actor_id: Some(caller.user.id.0),
+            actor_id: Some(user),
             action: "connection.test",
             resource_type: Some(if connection.is_some() {
                 "connection"
@@ -411,6 +445,43 @@ async fn record_test(
     Ok(())
 }
 
+/// One connection test: what to open and what to write down about it.
+struct Test {
+    connector: Arc<dyn Connector>,
+    config: Value,
+    secrets: Secrets,
+    /// The stored connection, or none for a draft.
+    connection: Option<Uuid>,
+    detail: Value,
+}
+
+/// Probes and records in a task of its own. A caller that hangs up drops the handler, and by
+/// then the target may have been reached.
+async fn run_test(
+    state: AppState,
+    user: Uuid,
+    tenant: Tenant,
+    test: Test,
+) -> Result<Value, ApiError> {
+    let task = async move {
+        let started = StdInstant::now();
+        let result = probe(
+            &state,
+            &tenant,
+            test.connector.as_ref(),
+            test.config,
+            test.secrets,
+        )
+        .await
+        .map_err(settings_refused)?;
+        record_test(&state, user, &tenant, test.connection, &result, test.detail).await?;
+        Ok::<_, ApiError>(test_json(&result, started))
+    };
+    tokio::spawn(REQUEST_ID.scope(current_request_id(), task))
+        .await
+        .map_err(|e| ApiError(AppError::Internal(Box::new(e))))?
+}
+
 /// Tests settings that are not saved. Credentials come from the body only, never from a stored
 /// connection, so a draft cannot borrow them for another server.
 pub async fn test_draft(
@@ -421,17 +492,16 @@ pub async fn test_draft(
 ) -> Result<impl IntoResponse, ApiError> {
     let connector = connector(&state, &draft.connector_id)?;
     let secrets = body_secrets(&draft.credentials);
-    connector
-        .validate(&draft.config, &secrets)
-        .map_err(settings_refused)?;
-    // The settings hold no secret, and recording them shows which addresses were tried.
-    let detail = json!({ "connector": draft.connector_id, "config": draft.config });
-    let started = StdInstant::now();
-    let result = probe(&state, &tenant, connector.as_ref(), draft.config, secrets)
-        .await
-        .map_err(settings_refused)?;
-    record_test(&state, &caller, &tenant, None, &result, detail).await?;
-    Ok(ok(test_json(&result, started)))
+    check_settings(connector.as_ref(), &draft.config, &secrets)?;
+    let test = Test {
+        // The settings hold no secret, and recording them shows which addresses were tried.
+        detail: json!({ "connector": draft.connector_id, "config": draft.config }),
+        connector,
+        config: draft.config,
+        secrets,
+        connection: None,
+    };
+    Ok(ok(run_test(state, caller.user.id.0, tenant, test).await?))
 }
 
 pub async fn test_stored(
@@ -450,23 +520,16 @@ pub async fn test_stored(
         connections::resolve(&mut tx, keyring, tenant.organization, environment, id).await?;
     tx.commit().await?;
 
-    let connector = connector(&state, &connection.connector_id)?;
-    let secrets = to_secrets(
-        credentials
-            .iter()
-            .map(|c| (c.name.as_str(), c.value.as_str())),
-    );
-    let started = StdInstant::now();
-    let result = probe(
-        &state,
-        &tenant,
-        connector.as_ref(),
-        connection.config,
-        secrets,
-    )
-    .await
-    .map_err(settings_refused)?;
-    let detail = json!({ "connector": connection.connector_id });
-    record_test(&state, &caller, &tenant, Some(id.0), &result, detail).await?;
-    Ok(ok(test_json(&result, started)))
+    let test = Test {
+        connector: connector(&state, &connection.connector_id)?,
+        detail: json!({ "connector": connection.connector_id }),
+        secrets: to_secrets(
+            credentials
+                .iter()
+                .map(|c| (c.name.as_str(), c.value.as_str())),
+        ),
+        config: connection.config,
+        connection: Some(id.0),
+    };
+    Ok(ok(run_test(state, caller.user.id.0, tenant, test).await?))
 }

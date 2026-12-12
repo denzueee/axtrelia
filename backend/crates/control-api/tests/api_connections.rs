@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 const TOKEN: &str = "tok-very-secret-123456";
 
-/// A target that answers 200 on `/ok` and 401 elsewhere, and keeps the tokens it was sent.
+/// A target that answers 200 on `/ok`, late on `/slow` and 401 elsewhere, and keeps the tokens it was sent.
 struct Stub {
     base: String,
     authorization: Arc<Mutex<Vec<String>>>,
@@ -30,6 +30,9 @@ async fn stub() -> Stub {
             seen.lock()
                 .unwrap()
                 .push(value.to_str().unwrap().to_string());
+        }
+        if uri.path().ends_with("/slow") {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
         if uri.path().ends_with("/ok") {
             (StubStatus::OK, "{}")
@@ -411,6 +414,65 @@ async fn a_test_reaches_the_target_and_says_what_failed() {
         .await
         .unwrap();
     assert_eq!(count, 1, "a draft test stores nothing");
+}
+
+#[tokio::test]
+async fn settings_the_database_cannot_hold_reach_nothing() {
+    let api = api().await;
+    let t = api.tenant("ada").await;
+    let path = connections(&api, &t, "test", "staging").await;
+    let stub = stub().await;
+
+    // A URL parser drops a trailing NUL, so the request would go out and then not be recorded.
+    let mut body = bearer("CRM", &format!("{}/\u{0}", stub.base));
+    let (status, response) = api.post("ada", &format!("{path}/test"), body.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+    assert!(stub.authorization.lock().unwrap().is_empty());
+    let (status, response) = api.post("ada", &path, body.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+
+    // Anywhere in the settings, whatever the connector checks itself.
+    body["config"] = json!({ "base_url": stub.base, "headers": { "X-\u{0}": "v" } });
+    let (status, response) = api.post("ada", &format!("{path}/test"), body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+}
+
+#[tokio::test]
+async fn a_test_is_recorded_when_the_caller_hangs_up() {
+    let api = api().await;
+    let t = api.tenant("ada").await;
+    let path = connections(&api, &t, "test", "staging").await;
+    let stub = stub().await;
+    let draft = json!({
+        "connector_id": "rest",
+        "config": { "base_url": stub.base, "auth_type": "bearer", "health_path": "/slow" },
+        "credentials": { "token": TOKEN },
+    });
+
+    let gone = api
+        .client
+        .post(format!("{}{path}/test", api.base))
+        .bearer_auth(api.idp.token("ada", "ada"))
+        .json(&draft)
+        .timeout(std::time::Duration::from_millis(500))
+        .send()
+        .await;
+    assert!(gone.unwrap_err().is_timeout());
+    assert_eq!(stub.authorization.lock().unwrap().len(), 1, "already sent");
+
+    let mut recorded = 0_i64;
+    for _ in 0..50 {
+        recorded =
+            sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'connection.test'")
+                .fetch_one(&api.db.admin)
+                .await
+                .unwrap();
+        if recorded > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(recorded, 1);
 }
 
 #[tokio::test]

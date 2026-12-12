@@ -123,6 +123,8 @@ pub struct Change<'a> {
     pub writes: Option<bool>,
     /// The complete new set: a stored credential that is not in it is removed.
     pub credentials: Option<&'a [Credential]>,
+    /// The connector version the new settings were checked against.
+    pub connector_version: Option<&'a str>,
 }
 
 async fn record(
@@ -386,7 +388,8 @@ pub async fn update(
     sqlx::query(
         "UPDATE connections SET
            name = COALESCE($4, name), config = COALESCE($5, config),
-           writes = COALESCE($6, writes), credentials_version = $7, updated_at = now()
+           writes = COALESCE($6, writes), credentials_version = $7,
+           connector_version = COALESCE($8, connector_version), updated_at = now()
          WHERE organization_id = $1 AND environment_id = $2 AND id = $3",
     )
     .bind(organization.0)
@@ -396,6 +399,7 @@ pub async fn update(
     .bind(change.config)
     .bind(change.writes)
     .bind(version)
+    .bind(change.connector_version)
     .execute(&mut *conn)
     .await?;
 
