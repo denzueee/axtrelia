@@ -10,3 +10,5 @@ coverage/
 playwright-report/
 test-results/
 .DS_Store
+# Downloaded from the identity provider for local runs.
+jwks.json
