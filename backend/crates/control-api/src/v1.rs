@@ -6,6 +6,7 @@ mod deployments;
 mod devices;
 mod members;
 mod notifications;
+mod runtimes;
 mod workflows;
 
 use authz::EnvironmentKind;
@@ -13,7 +14,8 @@ use authz::permissions::{
     CONNECTION_CREATE, CONNECTION_DELETE, CONNECTION_TEST, CONNECTION_UPDATE, CONNECTION_VIEW,
     DEPLOYMENT_CREATE, DEPLOYMENT_ROLLBACK, DEVICE_COMMAND_READ, DEVICE_MANAGE, DEVICE_VIEW,
     INTEGRATION_DESIGN, NOTIFICATION_TEST, NOTIFICATION_VIEW, ORGANIZATION_MANAGE, PROJECT_CREATE,
-    PROJECT_MANAGE, WORKFLOW_APPROVE, WORKFLOW_EXECUTE, WORKFLOW_VIEW, WORKSPACE_CREATE,
+    PROJECT_MANAGE, RUNTIME_MANAGE, RUNTIME_VIEW, WORKFLOW_APPROVE, WORKFLOW_EXECUTE,
+    WORKFLOW_VIEW, WORKSPACE_CREATE,
 };
 use axum::Router;
 use axum::extract::State;
@@ -55,6 +57,12 @@ const DATA_POINT: &str =
     "/organizations/{org}/projects/{project}/environments/{env}/data-points/{point}";
 const DATA_POINT_READ: &str =
     "/organizations/{org}/projects/{project}/environments/{env}/data-points/{point}/read";
+
+const RUNTIMES: &str = "/organizations/{org}/projects/{project}/environments/{env}/runtimes";
+const RUNTIME_REVOKE: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/runtimes/{runtime}/revoke";
+const RUNTIME_READINGS: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/runtimes/{runtime}/readings";
 
 const WORKFLOWS: &str = "/organizations/{org}/projects/{project}/workflows";
 const WORKFLOW: &str = "/organizations/{org}/projects/{project}/workflows/{workflow}";
@@ -204,6 +212,20 @@ pub fn api(state: AppState) -> ApiRouter {
             DEPLOYMENT_ROLLBACK_PATH,
             Requires(DEPLOYMENT_ROLLBACK),
             deployments::rollback,
+        )
+        .endpoint(Get, RUNTIMES, Requires(RUNTIME_VIEW), runtimes::list)
+        .endpoint(Post, RUNTIMES, Requires(RUNTIME_MANAGE), runtimes::create)
+        .endpoint(
+            Get,
+            RUNTIME_READINGS,
+            Requires(RUNTIME_VIEW),
+            runtimes::readings,
+        )
+        .endpoint(
+            Post,
+            RUNTIME_REVOKE,
+            Requires(RUNTIME_MANAGE),
+            runtimes::revoke,
         )
         .endpoint(Post, RUN, Requires(WORKFLOW_EXECUTE), workflows::run)
         .endpoint(
