@@ -1,0 +1,52 @@
+"""Fails when a colour pair used on the screens is below WCAG 2.2 AA contrast, in either theme.
+
+Run:  python design/check_tokens.py
+"""
+
+import json
+import pathlib
+import sys
+
+TOKENS = json.loads((pathlib.Path(__file__).resolve().parent / "tokens.json").read_text(encoding="utf-8"))
+
+# (foreground, background, minimum ratio). 4.5 is AA for normal text, 3 for large text and
+# for the parts of a control that must be visible.
+PAIRS = [(fg, bg, 4.5) for fg in ("text/primary", "text/muted")
+         for bg in ("bg/app", "bg/surface", "bg/subtle")]
+PAIRS += [
+    ("text/on-accent", "accent/default", 4.5),
+    ("accent/default", "bg/surface", 4.5),
+    ("accent/default", "accent/subtle", 4.5),
+    ("text/primary", "accent/subtle", 4.5),
+    ("status/danger", "bg/surface", 4.5),
+]
+PAIRS += [(f"status/{tone}", f"status/{tone}-subtle", 4.5) for tone in ("ok", "warn", "danger", "info")]
+
+
+def luminance(colour):
+    channels = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def ratio(first, second):
+    high, low = sorted((luminance(first), luminance(second)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def failures():
+    for mode in ("light", "dark"):
+        for foreground, background, minimum in PAIRS:
+            value = ratio(TOKENS["color"][foreground][mode], TOKENS["color"][background][mode])
+            if value < minimum:
+                yield f"{mode}: {foreground} on {background} is {value:.2f}:1, needs {minimum}:1"
+
+
+if __name__ == "__main__":
+    # The formula itself is checked against the two ends of the scale.
+    assert round(ratio("#000000", "#FFFFFF"), 1) == 21.0
+    assert round(ratio("#777777", "#777777"), 1) == 1.0
+    found = list(failures())
+    if found:
+        sys.exit("\n".join(found))
+    print(f"{len(PAIRS)} colour pairs pass in light and dark")
