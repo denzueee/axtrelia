@@ -6,6 +6,7 @@ import { Loading } from "./components/ui.tsx";
 import { AssetForm } from "./pages/AssetForm.tsx";
 import { ConnectionForm } from "./pages/ConnectionForm.tsx";
 import { Connections } from "./pages/Connections.tsx";
+import { Deployments } from "./pages/Deployments.tsx";
 import { Devices } from "./pages/Devices.tsx";
 import { Enter } from "./pages/Enter.tsx";
 import { Notifications } from "./pages/Notifications.tsx";
@@ -63,6 +64,7 @@ export function App() {
           <Route path="workflows" element={<Workflows />} />
           <Route path="workflows/new" element={<WorkflowForm />} />
           <Route path="workflows/:workflow" element={<WorkflowForm />} />
+          <Route path="deployments" element={<Deployments />} />
           <Route path="runs" element={<Runs />} />
           <Route path="runs/:execution" element={<RunDetail />} />
         </Route>

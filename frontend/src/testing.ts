@@ -2,6 +2,7 @@
 import { type Api, ApiError } from "./lib/api.ts";
 import type { Connection, Manifest, TestResult } from "./lib/connections.ts";
 import type { Asset, DataPoint, Reading } from "./lib/devices.ts";
+import type { Deployment, Version } from "./lib/deployments.ts";
 import type { Delivery } from "./lib/notifications.ts";
 import { type ExecutionDetail, type Workflow, outline } from "./lib/workflows.ts";
 import type { Environment, Organization, Project, Workspace } from "./lib/tenant.ts";
@@ -27,6 +28,8 @@ export interface FakeData {
   workflows: (Workflow & { project: string })[];
   executions: (ExecutionDetail & { environment: string })[];
   deliveries: (Delivery & { environment: string })[];
+  versions: (Version & { project: string })[];
+  deployments: Deployment[];
 }
 
 export interface Call {
@@ -59,6 +62,8 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     workflows: [],
     executions: [],
     deliveries: [],
+    versions: [],
+    deployments: [],
     ...structuredClone(initial),
     manifests: initial.manifests ?? [rest],
   };
@@ -83,6 +88,8 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     read_at: "2026-01-01T00:00:00Z",
   };
 
+  /** Who the next requests come from; the person using the screen is usr_1. */
+  let requester = "usr_1";
   let outcome: "running" | "succeeded" | "failed" = "succeeded";
   /** What a provider says to the next test message: null when it takes it. */
   let refusal: { class: string; message: string } | null = null;
@@ -126,7 +133,8 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     rest: string[],
     input: Record<string, unknown>,
   ) {
-    const [id] = rest;
+    const [id, sub] = rest;
+    if (sub === "versions") return versionsOf(project, method, id!, input);
     const definition = input.definition as Workflow["definition"] | undefined;
     if (definition && !(definition.start in (definition.nodes ?? {}))) {
       throw new ApiError(
@@ -165,6 +173,154 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     return found;
   }
 
+  /** Versions kept from a workflow's draft. */
+  function versionsOf(
+    project: string,
+    method: string,
+    workflow: string,
+    input: Record<string, unknown>,
+  ) {
+    const found = data.workflows.find((w) => w.id === workflow && w.project === project) ?? fail();
+    const mine = data.versions.filter((v) => v.workflow_id === workflow);
+    if (method === "GET") return [...mine].reverse();
+    const created = {
+      id: `ver_${data.versions.length + 1}`,
+      workflow_id: workflow,
+      project,
+      number: mine.length + 1,
+      definition: structuredClone(found.definition),
+      note: String(input.note ?? ""),
+      created_by: "usr_1",
+      created_at: "2026-01-01T00:00:00Z",
+    };
+    data.versions.push(created);
+    return created;
+  }
+
+  /** Deployments of an environment: asking, approving, rejecting and going back. */
+  function deploymentsOf(
+    environment: string,
+    method: string,
+    parts: string[],
+    input: Record<string, unknown>,
+  ) {
+    const [id, action] = parts;
+    const mine = data.deployments.filter((d) => d.environment_id === environment);
+    if (!id) {
+      if (method === "GET") return [...mine].reverse();
+      const workflow = String(input.workflow);
+      const version = Number(input.version);
+      if (!data.versions.some((v) => v.workflow_id === workflow && v.number === version))
+        throw notFound();
+      const production = data.environments.find((e) => e.id === environment)?.kind === "production";
+      if (
+        production &&
+        mine.some((d) => d.workflow_id === workflow && d.status === "pending_approval")
+      ) {
+        throw new ApiError(
+          409,
+          "CONFLICT",
+          "A version of this workflow already waits for approval.",
+          [],
+          "req_test",
+        );
+      }
+      if (!production) supersede(environment, workflow);
+      const created = deployment(
+        environment,
+        workflow,
+        version,
+        production ? "pending_approval" : "active",
+      );
+      data.deployments.push(created);
+      return created;
+    }
+    const found = mine.find((d) => d.id === id) ?? fail();
+    if (action === "rollback") {
+      if (found.status !== "active")
+        throw new ApiError(
+          409,
+          "CONFLICT",
+          "Only the live version can be rolled back.",
+          [],
+          "req_test",
+        );
+      const before = [...mine]
+        .reverse()
+        .find(
+          (d) =>
+            d.workflow_id === found.workflow_id &&
+            d.status === "superseded" &&
+            d.version !== found.version,
+        );
+      if (!before)
+        throw new ApiError(
+          409,
+          "CONFLICT",
+          "There is no earlier version to go back to.",
+          [],
+          "req_test",
+        );
+      found.status = "rolled_back";
+      const created = {
+        ...deployment(environment, found.workflow_id, before.version, "active"),
+        rollback_of: found.id,
+      };
+      data.deployments.push(created);
+      return created;
+    }
+    if (found.status !== "pending_approval")
+      throw new ApiError(409, "CONFLICT", "That was decided already.", [], "req_test");
+    if (action === "approve") {
+      if (found.requested_by === "usr_1") {
+        throw new ApiError(
+          403,
+          "SELF_APPROVAL_NOT_ALLOWED",
+          "Someone else has to approve this.",
+          [],
+          "req_test",
+        );
+      }
+      supersede(environment, found.workflow_id);
+      found.status = "active";
+    } else {
+      found.status = "rejected";
+      found.note = (input.note as string | undefined) ?? null;
+    }
+    found.decided_by = "usr_1";
+    found.decided_at = "2026-01-01T00:01:00Z";
+    return found;
+  }
+
+  function supersede(environment: string, workflow: string) {
+    for (const d of data.deployments) {
+      if (d.environment_id === environment && d.workflow_id === workflow && d.status === "active") {
+        d.status = "superseded";
+      }
+    }
+  }
+
+  function deployment(
+    environment: string,
+    workflow: string,
+    version: number,
+    status: Deployment["status"],
+  ): Deployment {
+    return {
+      id: `dep_${data.deployments.length + 1}`,
+      environment_id: environment,
+      workflow_id: workflow,
+      version,
+      status,
+      requested_by: requester,
+      decided_by: status === "active" ? requester : null,
+      note: null,
+      rollback_of: null,
+      requested_at: "2026-01-01T00:00:00Z",
+      decided_at: status === "active" ? "2026-01-01T00:00:00Z" : null,
+    };
+  }
+
   /** Runs and the executions list of an environment. */
   function runsOf(
     environment: string,
@@ -181,6 +337,19 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     // workflows/{id}/run
     const workflow = data.workflows.find((w) => w.id === id) ?? fail();
     if (action !== "run" || method !== "POST") throw notFound();
+    const live = data.deployments.find(
+      (d) => d.environment_id === environment && d.workflow_id === id && d.status === "active",
+    );
+    const kind = data.environments.find((e) => e.id === environment)?.kind;
+    if (kind === "production" && !live) {
+      throw new ApiError(
+        409,
+        "CONFLICT",
+        "This workflow is not deployed to this environment.",
+        [],
+        "req_test",
+      );
+    }
     const key = (input.idempotency_key as string | undefined) ?? null;
     const same = key ? mine.find((e) => e.idempotency_key === key && e.workflow_id === id) : null;
     if (same) return { execution: same, created: false };
@@ -208,6 +377,7 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
       environment_id: environment,
       environment,
       workflow_id: id!,
+      version: live?.version ?? null,
       status: outcome,
       input: (input.input as Record<string, unknown>) ?? {},
       idempotency_key: key,
@@ -329,6 +499,8 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     if (collection === "workflows" || collection === "executions") {
       return runsOf(environment, method, parts.slice(6), input);
     }
+    if (collection === "deployments")
+      return deploymentsOf(environment, method, parts.slice(7), input);
     if (collection === "deliveries" || collection === "notifications") {
       return notificationsOf(environment, method, parts.slice(6), input);
     }
@@ -403,6 +575,10 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     /** The provider refuses test messages from now on, or takes them again with null. */
     answerMessages(next: { class: string; message: string } | null) {
       refusal = next;
+    },
+    /** Who the next deployment requests come from: usr_1 is the person at the screen. */
+    requestsFrom(subject: string) {
+      requester = subject;
     },
     /** How the next runs end. */
     answerRuns(next: "running" | "succeeded" | "failed") {

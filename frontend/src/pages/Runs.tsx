@@ -30,6 +30,9 @@ function useWhileRunning(running: boolean, reload: () => void) {
   }, [running, reload]);
 }
 
+/** The deployed version a run used; a run of the draft says so. */
+const versionOf = (run: Execution) => (run.version === null ? "Draft" : `Version ${run.version}`);
+
 function StatusBadge({ status }: { status: Execution["status"] }) {
   return <Badge tone={STATUS_TONE[status]}>{STATUS_WORD[status]}</Badge>;
 }
@@ -71,6 +74,7 @@ export function Runs() {
             <thead>
               <tr>
                 <th scope="col">Workflow</th>
+                <th scope="col">Version</th>
                 <th scope="col">Status</th>
                 <th scope="col">Started</th>
                 <th scope="col">Took</th>
@@ -85,6 +89,7 @@ export function Runs() {
                 return (
                   <tr key={run.id}>
                     <th scope="row">{name ?? "A deleted workflow"}</th>
+                    <td>{versionOf(run)}</td>
                     <td>
                       <StatusBadge status={run.status} />
                     </td>
@@ -195,6 +200,8 @@ export function RunDetail() {
                 <dd className="mono">{run.idempotency_key}</dd>
               </>
             )}
+            <dt>Version</dt>
+            <dd>{versionOf(run)}</dd>
             <dt>Finished</dt>
             <dd>{when(run.finished_at)}</dd>
           </dl>

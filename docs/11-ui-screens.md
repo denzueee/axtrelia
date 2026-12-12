@@ -58,7 +58,7 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 |---|---|---|---|---|
 | 11 | [Runs](../design/exports/11-runs.png) | `/projects/{project}/runs` | `workflow.view` | built: `GET {env}/executions`; refreshes while a run is going |
 | 12 | [Run](../design/exports/12-run.png) | `/projects/{project}/runs/{run}` | `workflow.view` | built: `GET {env}/executions/{run}`: every step with its input, output and error |
-| 13 | [Deployments](../design/exports/13-deployments.png) | `/projects/{project}/deployments` | `deployment.create`, `deployment.promote` to request production, `workflow.approve`, `deployment.rollback` | `POST /deployments`, `.../approve`, `.../rollback` |
+| 13 | [Deployments](../design/exports/13-deployments.png) | `/projects/{project}/deployments` | `deployment.create`, `deployment.promote` to request production, `workflow.approve`, `deployment.rollback` | built: `GET`, `POST {project}/workflows/{workflow}/versions`, `GET`, `POST {env}/deployments`, `.../approve`, `.../reject`, `.../rollback`. One card per workflow with its versions, the request that waits, and the history; the Runs screens show which version a run used |
 
 ### Govern
 

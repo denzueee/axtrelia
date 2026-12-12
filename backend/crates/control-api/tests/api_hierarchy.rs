@@ -41,6 +41,13 @@ struct Targets {
     point: String,
     workflow: String,
     execution: String,
+    /// Deployments in production, which the owner did not ask for and so may decide:
+    /// the first is approved, the second refused, and the third (the one approved first) is
+    /// rolled back. The endpoints are called in that order.
+    production: String,
+    approve: String,
+    reject: String,
+    rollback: String,
 }
 
 impl Targets {
@@ -134,7 +141,66 @@ impl Targets {
             .as_str()
             .unwrap()
             .to_string();
+        // Releases: three versions of the workflow and another of a second one, asked for in
+        // production by an administrator, so that the owner may approve and refuse them.
+        let project = format!("/organizations/{}/projects/{}", owner.org, owner.project);
+        api.member(
+            "owner",
+            owner,
+            "releaser",
+            Some(("workspace_admin", org_scope(owner), None)),
+        )
+        .await;
+        let production = api
+            .create(
+                "owner",
+                &format!("{project}/environments"),
+                json!({ "name": "Live", "kind": "production" }),
+            )
+            .await;
+        let live = format!("{project}/environments/{production}/deployments");
+        let other = api
+            .create(
+                "owner",
+                &format!("{project}/workflows"),
+                json!({ "name": "Other", "definition": trivial() }),
+            )
+            .await;
+        for flow in [&workflow, &workflow, &workflow, &other] {
+            let (status, _) = api
+                .post(
+                    "owner",
+                    &format!("{project}/workflows/{flow}/versions"),
+                    json!({}),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED);
+        }
+        let ask = async |flow: &str, version: u32| -> String {
+            let (status, made) = api
+                .post(
+                    "releaser",
+                    &live,
+                    json!({ "workflow": flow, "version": version }),
+                )
+                .await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{made}");
+            made["data"]["id"].as_str().unwrap().to_string()
+        };
+        for version in [1, 2] {
+            let id = ask(&workflow, version).await;
+            let (status, _) = api
+                .post("owner", &format!("{live}/{id}/approve"), json!({}))
+                .await;
+            assert_eq!(status, StatusCode::OK);
+        }
+        let approve = ask(&workflow, 3).await;
+        let reject = ask(&other, 1).await;
         Targets {
+            production,
+            rollback: approve.clone(),
+            approve,
+            reject,
             environment,
             connection,
             channel,
@@ -153,7 +219,24 @@ impl Targets {
             .replace("{org}", &tenant.org)
             .replace("{ws}", &tenant.ws)
             .replace("{project}", &tenant.project)
-            .replace("{env}", &self.environment)
+            .replace(
+                "{env}",
+                if path.contains("{deployment}") {
+                    &self.production
+                } else {
+                    &self.environment
+                },
+            )
+            .replace(
+                "{deployment}",
+                if path.ends_with("/approve") {
+                    &self.approve
+                } else if path.ends_with("/reject") {
+                    &self.reject
+                } else {
+                    &self.rollback
+                },
+            )
             .replace("{connection}", &self.connection)
             .replace("{asset}", &self.asset)
             .replace("{point}", &self.point)
@@ -187,6 +270,8 @@ impl Targets {
                 "asset_id": self.asset,
                 "connection_id": self.connection,
                 "channel": self.channel,
+                "workflow": self.workflow,
+                "version": 1,
                 "operation": "get",
                 "input": { "path": "/generated" },
                 "definition": trivial(),
@@ -223,7 +308,7 @@ async fn every_declared_endpoint_enforces_its_declaration() {
 
     let endpoints = endpoints();
     let viewer = authz::roles::find("viewer").unwrap();
-    assert!(endpoints.len() >= 39, "endpoint table is missing entries");
+    assert!(endpoints.len() >= 46, "endpoint table is missing entries");
     for endpoint in &endpoints {
         let path = targets.fill(endpoint.path, &owner);
         let label = format!("{:?} {}", endpoint.verb, endpoint.path);

@@ -2,6 +2,7 @@
 //! it requires.
 
 pub(crate) mod connections;
+mod deployments;
 mod devices;
 mod members;
 mod notifications;
@@ -10,9 +11,9 @@ mod workflows;
 use authz::EnvironmentKind;
 use authz::permissions::{
     CONNECTION_CREATE, CONNECTION_DELETE, CONNECTION_TEST, CONNECTION_UPDATE, CONNECTION_VIEW,
-    DEVICE_COMMAND_READ, DEVICE_MANAGE, DEVICE_VIEW, INTEGRATION_DESIGN, NOTIFICATION_TEST,
-    NOTIFICATION_VIEW, ORGANIZATION_MANAGE, PROJECT_CREATE, PROJECT_MANAGE, WORKFLOW_EXECUTE,
-    WORKFLOW_VIEW, WORKSPACE_CREATE,
+    DEPLOYMENT_CREATE, DEPLOYMENT_ROLLBACK, DEVICE_COMMAND_READ, DEVICE_MANAGE, DEVICE_VIEW,
+    INTEGRATION_DESIGN, NOTIFICATION_TEST, NOTIFICATION_VIEW, ORGANIZATION_MANAGE, PROJECT_CREATE,
+    PROJECT_MANAGE, WORKFLOW_APPROVE, WORKFLOW_EXECUTE, WORKFLOW_VIEW, WORKSPACE_CREATE,
 };
 use axum::Router;
 use axum::extract::State;
@@ -59,6 +60,14 @@ const WORKFLOWS: &str = "/organizations/{org}/projects/{project}/workflows";
 const WORKFLOW: &str = "/organizations/{org}/projects/{project}/workflows/{workflow}";
 const RUN: &str =
     "/organizations/{org}/projects/{project}/environments/{env}/workflows/{workflow}/run";
+const VERSIONS: &str = "/organizations/{org}/projects/{project}/workflows/{workflow}/versions";
+const DEPLOYMENTS: &str = "/organizations/{org}/projects/{project}/environments/{env}/deployments";
+const DEPLOYMENT_APPROVE: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/deployments/{deployment}/approve";
+const DEPLOYMENT_REJECT: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/deployments/{deployment}/reject";
+const DEPLOYMENT_ROLLBACK_PATH: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/deployments/{deployment}/rollback";
 const DELIVERIES: &str = "/organizations/{org}/projects/{project}/environments/{env}/deliveries";
 const NOTIFICATION_TEST_PATH: &str =
     "/organizations/{org}/projects/{project}/environments/{env}/notifications/test";
@@ -157,6 +166,44 @@ pub fn api(state: AppState) -> ApiRouter {
             WORKFLOW,
             Requires(INTEGRATION_DESIGN),
             workflows::update,
+        )
+        .endpoint(
+            Get,
+            VERSIONS,
+            Requires(WORKFLOW_VIEW),
+            deployments::versions,
+        )
+        .endpoint(
+            Post,
+            VERSIONS,
+            Requires(INTEGRATION_DESIGN),
+            deployments::create_version,
+        )
+        .endpoint(Get, DEPLOYMENTS, Requires(WORKFLOW_VIEW), deployments::list)
+        // Production also needs `deployment.promote`, which the handler checks.
+        .endpoint(
+            Post,
+            DEPLOYMENTS,
+            Requires(DEPLOYMENT_CREATE),
+            deployments::request,
+        )
+        .endpoint(
+            Post,
+            DEPLOYMENT_APPROVE,
+            Requires(WORKFLOW_APPROVE),
+            deployments::approve,
+        )
+        .endpoint(
+            Post,
+            DEPLOYMENT_REJECT,
+            Requires(WORKFLOW_APPROVE),
+            deployments::reject,
+        )
+        .endpoint(
+            Post,
+            DEPLOYMENT_ROLLBACK_PATH,
+            Requires(DEPLOYMENT_ROLLBACK),
+            deployments::rollback,
         )
         .endpoint(Post, RUN, Requires(WORKFLOW_EXECUTE), workflows::run)
         .endpoint(

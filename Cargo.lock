@@ -4556,6 +4556,7 @@ version = "0.1.0"
 dependencies = [
  "audit",
  "authz",
+ "futures-util",
  "serde",
  "serde_json",
  "shared-infra",

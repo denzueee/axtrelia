@@ -10,7 +10,7 @@
 macro_rules! execution_columns {
     () => {
         "id, environment_id, workflow_id, status, input, idempotency_key,
-         error_class, error_message, started_at, finished_at"
+         error_class, error_message, started_at, finished_at, version_number"
     };
 }
 macro_rules! step_columns {
@@ -24,10 +24,12 @@ pub mod definition;
 pub mod engine;
 pub mod eval;
 pub mod event;
+mod release;
 mod store;
 
 pub use definition::{Definition, Node, Problem};
 pub use engine::{Engine, Io, Job, Policy, Runner, StepError};
+pub use release::*;
 pub use store::*;
 
 #[derive(Debug, thiserror::Error)]
@@ -40,6 +42,9 @@ pub enum WorkflowError {
     /// The definition cannot run.
     #[error("the definition is not valid")]
     Invalid(Vec<Problem>),
+    /// A run in production needs a deployed version, and this workflow has none there.
+    #[error("the workflow is not deployed to this environment")]
+    NotDeployed,
     /// Another worker holds the run now; this one must stop.
     #[error("the run is held by another worker")]
     LostLease,

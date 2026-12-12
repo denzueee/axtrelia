@@ -408,6 +408,46 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     await page.getByLabel("Environment").selectOption({ label: "Staging" });
   });
 
+  await test.step("a version is kept and deployed, and production waits for someone else", async () => {
+    await page.getByRole("link", { name: "Deployments" }).click();
+    const card = page.getByRole("listitem", { name: "Too hot" });
+    await expect(
+      card.getByText("No version is deployed, so Staging runs the draft."),
+    ).toBeVisible();
+
+    await card.getByRole("button", { name: "Keep the draft as a version" }).click();
+    await card.getByLabel("What changed (optional)").fill("first alarm");
+    await card.getByRole("button", { name: "Keep this version" }).click();
+    await expect(card.getByRole("row", { name: /1 first alarm/ })).toBeVisible();
+
+    // Outside production it takes effect at once.
+    await card.getByRole("button", { name: "Deploy version 1 to Staging" }).click();
+    await expect(card.getByText("Live: version 1")).toBeVisible();
+    await accessible(page);
+
+    // In production it waits, and the person who asked is not the one who may approve.
+    await page.getByLabel("Environment").selectOption({ label: "Production" });
+    const live = page.getByRole("listitem", { name: "Too hot" });
+    await expect(
+      live.getByText("Nothing runs in Production until a version is approved."),
+    ).toBeVisible();
+    await live.getByRole("button", { name: "Ask to deploy version 1 to Production" }).click();
+    await expect(live.getByText("Version 1 waits for approval.")).toBeVisible();
+    await live.getByRole("button", { name: "Approve version 1" }).click();
+    await expect(live.getByText("Someone else has to approve this.")).toBeVisible();
+    await expect(live.getByText("Not deployed")).toBeVisible();
+    await accessible(page);
+
+    // Until then nothing runs there.
+    await page.getByRole("link", { name: "Workflows" }).click();
+    await page.getByRole("button", { name: "Run in Production" }).click();
+    await page.getByRole("button", { name: "Start run" }).click();
+    await expect(
+      page.getByText("This workflow is not deployed to this environment."),
+    ).toBeVisible();
+    await page.getByLabel("Environment").selectOption({ label: "Staging" });
+  });
+
   await test.step("a refused input is shown, and nothing is stored", async () => {
     await page.getByRole("link", { name: "Devices" }).click();
     const asset = page.getByRole("listitem", { name: "Chiller 1" });

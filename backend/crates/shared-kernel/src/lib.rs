@@ -77,6 +77,8 @@ uuid_id!(WorkflowId, "wfl");
 uuid_id!(ExecutionId, "exe");
 uuid_id!(EventId, "evt");
 uuid_id!(DeliveryId, "dlv");
+uuid_id!(VersionId, "ver");
+uuid_id!(DeploymentId, "dep");
 
 /// Proof of which tenant a piece of work belongs to.
 /// Built only from an authenticated credential or a runtime job, never from request input.
@@ -121,6 +123,9 @@ pub enum AppError {
     /// Also used when an object exists in another tenant, so existence is not revealed.
     #[error("resource not found")]
     NotFound,
+    /// A change that needs a second person was approved by the person who asked for it.
+    #[error("self approval is not allowed")]
+    SelfApproval,
     #[error("conflict: {0}")]
     Conflict(String),
     /// Too many of this kind of request; try again later.
@@ -143,6 +148,7 @@ impl AppError {
             Self::Unauthenticated => "UNAUTHENTICATED",
             Self::PermissionDenied => "PERMISSION_DENIED",
             Self::NotFound => "NOT_FOUND",
+            Self::SelfApproval => "SELF_APPROVAL_NOT_ALLOWED",
             Self::Conflict(_) => "CONFLICT",
             Self::RateLimited => "RATE_LIMITED",
             Self::PayloadTooLarge => "PAYLOAD_TOO_LARGE",
@@ -158,6 +164,7 @@ impl AppError {
             Self::Unauthenticated => 401,
             Self::PermissionDenied => 403,
             Self::NotFound => 404,
+            Self::SelfApproval => 403,
             Self::Conflict(_) => 409,
             Self::RateLimited => 429,
             Self::PayloadTooLarge => 413,
@@ -174,6 +181,7 @@ impl AppError {
             Self::Unauthenticated => "Authentication is required.".into(),
             Self::PermissionDenied => "You do not have permission to do this.".into(),
             Self::NotFound => "The resource was not found.".into(),
+            Self::SelfApproval => "Someone else has to approve this.".into(),
             Self::Conflict(m) => m.clone(),
             Self::RateLimited => "Too many requests. Try again in a moment.".into(),
             Self::PayloadTooLarge => "The request body is too large.".into(),
