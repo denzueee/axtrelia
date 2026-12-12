@@ -41,10 +41,13 @@ pub enum Op {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Node {
-    /// Reads a data point; the output is its reading as a canonical event.
+    /// Reads a data point; the output is its reading as a canonical event. Things are named,
+    /// not numbered, because the same workflow runs in every environment of the project and
+    /// each environment has its own assets and connections.
     ReadPoint {
+        asset: String,
         data_point: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         next: Option<String>,
     },
     /// Goes to `then` or `else`; either may be absent, which ends the run there.
@@ -52,23 +55,24 @@ pub enum Node {
         left: Value,
         op: Op,
         right: Value,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         then: Option<String>,
-        #[serde(default, rename = "else")]
+        #[serde(default, rename = "else", skip_serializing_if = "Option::is_none")]
         otherwise: Option<String>,
     },
     /// Builds a new value from the context.
     Map {
         output: Value,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         next: Option<String>,
     },
-    /// Calls an operation of a connection. The engine adds the idempotency key.
+    /// Calls an operation of a connection, by the connection's name. The engine adds the
+    /// idempotency key.
     Call {
         connection: String,
         operation: String,
         input: Value,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         next: Option<String>,
     },
 }

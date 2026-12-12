@@ -24,7 +24,7 @@ fn good() -> Value {
     json!({
         "start": "read",
         "nodes": {
-            "read": { "type": "read_point", "data_point": "dpt_1", "next": "check" },
+            "read": { "type": "read_point", "asset": "Chiller", "data_point": "Supply", "next": "check" },
             "check": {
                 "type": "condition",
                 "left": { "$ref": "/read/decoded/value" }, "op": "gt", "right": 80,
@@ -96,7 +96,7 @@ fn a_reference_must_name_something_that_ran_on_every_path() {
     let both = json!({
         "start": "read",
         "nodes": {
-            "read": { "type": "read_point", "data_point": "dpt_1", "next": "check" },
+            "read": { "type": "read_point", "asset": "Chiller", "data_point": "Supply", "next": "check" },
             "check": {
                 "type": "condition", "left": { "$ref": "/read/decoded/value" }, "op": "gt",
                 "right": 1, "then": "left", "else": "right"

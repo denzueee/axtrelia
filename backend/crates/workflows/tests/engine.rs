@@ -103,7 +103,7 @@ fn definition() -> Definition {
     serde_json::from_value(json!({
         "start": "read",
         "nodes": {
-            "read": { "type": "read_point", "data_point": "dpt_1", "next": "check" },
+            "read": { "type": "read_point", "asset": "Chiller", "data_point": "Supply", "next": "check" },
             "check": {
                 "type": "condition", "left": { "$ref": "/read/value" }, "op": "gt",
                 "right": { "$ref": "/input/limit" }, "then": "map"

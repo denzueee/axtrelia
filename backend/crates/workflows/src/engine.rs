@@ -39,6 +39,7 @@ struct Record<'a> {
 #[derive(Debug, Clone, Copy)]
 pub enum Io<'a> {
     ReadPoint {
+        asset: &'a str,
         data_point: &'a str,
     },
     Call {
@@ -320,10 +321,12 @@ impl<R: Runner> Engine<R> {
                 Ok(value) => self.succeed(claim, id, 1, Value::Null, value).await,
                 Err(e) => Ok(unresolved(e.0)),
             },
-            Node::ReadPoint { data_point, .. } => {
-                let input = json!({ "data_point": data_point });
-                self.io(claim, id, previous, input, Io::ReadPoint { data_point })
-                    .await
+            Node::ReadPoint {
+                asset, data_point, ..
+            } => {
+                let input = json!({ "asset": asset, "data_point": data_point });
+                let io = Io::ReadPoint { asset, data_point };
+                self.io(claim, id, previous, input, io).await
             }
             Node::Call {
                 connection,
