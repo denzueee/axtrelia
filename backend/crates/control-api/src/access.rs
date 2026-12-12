@@ -5,12 +5,14 @@
 //! The same declarations are listed by [`ApiRouter::endpoints`], from which the negative tests
 //! are generated.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use audit::{AuditEvent, Outcome};
 use authz::permissions::ORGANIZATION_VIEW;
 use authz::{Decision, Entitlement, Permission, Request as AccessRequest, ResourcePath};
 use axum::Router;
+use axum::extract::rejection::RawPathParamsRejection;
 use axum::extract::{FromRequestParts, RawPathParams, Request, State};
 use axum::handler::Handler;
 use axum::http::request::Parts;
@@ -19,9 +21,11 @@ use axum::response::Response;
 use axum::routing::{MethodFilter, on};
 use shared_infra::db::{RlsContext, begin};
 use shared_kernel::{AppError, OrganizationId, ProjectId, TenantContext, WorkspaceId};
+use sqlx::PgConnection;
 use tenancy::memberships::{self, MembershipStatus};
 use tenancy::{entitlements, resources};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use crate::caller::{Caller, require_caller};
 use crate::error::{ApiError, current_request_id};
@@ -125,21 +129,51 @@ impl Tenant {
         )
     }
 
-    /// Whether the user may see `node`: it holds `organization.view` on the node itself or on
-    /// something below it, so a grant on one project also makes its workspace listable.
-    pub fn can_see(&self, node: &ResourcePath, tree: &[ResourcePath]) -> bool {
-        std::iter::once(node)
-            .chain(tree.iter().filter(|other| is_within(other, node)))
-            .any(|path| self.decide(ORGANIZATION_VIEW, path).is_allowed())
+    /// The nodes of the organization this user may see; see [`visible_nodes`].
+    pub fn visible(&self, tree: &[ResourcePath]) -> HashSet<Uuid> {
+        visible_nodes(
+            &self.entitlements,
+            self.organization.0,
+            tree,
+            OffsetDateTime::now_utc(),
+        )
     }
 }
 
-/// Whether `path` is `node` or lies below it.
-fn is_within(path: &ResourcePath, node: &ResourcePath) -> bool {
-    path.organization == node.organization
-        && node.workspace.is_none_or(|w| path.workspace == Some(w))
-        && node.project.is_none_or(|p| path.project == Some(p))
-        && node.environment.is_none_or(|e| path.environment == Some(e))
+/// The id of the node a path points at.
+pub fn node_id(path: &ResourcePath) -> Uuid {
+    path.environment
+        .map(|(id, _)| id)
+        .or(path.project)
+        .or(path.workspace)
+        .unwrap_or(path.organization)
+}
+
+/// Ids of every node the user may see: those on which it holds `organization.view`, and all
+/// their ancestors, so a grant on one project also makes its workspace and organization
+/// listable. Computed once per request.
+fn visible_nodes(
+    entitlements: &[Entitlement],
+    organization: Uuid,
+    tree: &[ResourcePath],
+    now: OffsetDateTime,
+) -> HashSet<Uuid> {
+    let mut visible = HashSet::new();
+    for path in std::iter::once(&ResourcePath::organization(organization)).chain(tree) {
+        let request = AccessRequest {
+            permission: ORGANIZATION_VIEW,
+            resource: path,
+            now,
+            approved: false,
+        };
+        if authz::decide(entitlements, &request).is_allowed() {
+            visible.insert(path.organization);
+            visible.extend(path.workspace);
+            visible.extend(path.project);
+            visible.extend(path.environment.map(|(id, _)| id));
+        }
+    }
+    visible
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for Tenant {
@@ -156,7 +190,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Tenant {
 
 async fn authorize(
     State((state, access)): State<(AppState, Access)>,
-    params: RawPathParams,
+    params: Result<RawPathParams, RawPathParamsRejection>,
     mut request: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
@@ -166,6 +200,8 @@ async fn authorize(
             .get::<Caller>()
             .cloned()
             .ok_or(AppError::Unauthenticated)?;
+        // A path that cannot even be decoded names nothing.
+        let params = params.map_err(|_| AppError::NotFound)?;
         let tenant = resolve(&state, &caller, &params, access).await?;
         request.extensions_mut().insert(tenant);
     }
@@ -234,66 +270,119 @@ async fn resolve(
             .into(),
     };
 
-    match access {
-        Access::SignedIn => {}
-        Access::Member => {
-            let below_organization = tenant.resource.workspace.is_some();
-            if below_organization {
-                let tree = resources::tree(&mut tx, organization).await?;
-                if !tenant.can_see(&tenant.resource, &tree) {
-                    return Err(AppError::NotFound.into());
-                }
-            }
-        }
-        Access::Requires(permission) => {
-            if let Decision::Deny(reason) = tenant.decide(permission, &tenant.resource) {
-                audit::record(
-                    &mut tx,
-                    &AuditEvent {
-                        organization_id: organization,
-                        actor_type: "user",
-                        actor_id: Some(user.id.0),
-                        action: "authorization.denied",
-                        resource_type: None,
-                        resource_id: None,
-                        outcome: Outcome::Denied,
-                        request_id: Some(&current_request_id()),
-                        detail: Some(serde_json::json!({
-                            "permission": permission.as_str(),
-                            "reason": format!("{reason:?}"),
-                        })),
-                    },
-                )
-                .await?;
-                tx.commit().await?;
-                return Err(AppError::PermissionDenied.into());
-            }
-        }
+    let permission = match access {
+        Access::SignedIn => return Ok(tenant),
+        Access::Member => None,
+        Access::Requires(permission) => Some(permission),
+    };
+    let denial = permission.and_then(|p| match tenant.decide(p, &tenant.resource) {
+        Decision::Deny(reason) => Some((p, reason)),
+        Decision::Allow => None,
+    });
+    // A node the user cannot see must look exactly like one that does not exist. This also
+    // applies to a refused write below the organization; at the organization itself the
+    // member already knows it exists, so a refused write there stays a plain 403.
+    let below_organization = tenant.resource.workspace.is_some();
+    let hidden = if permission.is_none() || (denial.is_some() && below_organization) {
+        let tree = resources::tree(&mut tx, organization).await?;
+        !tenant.visible(&tree).contains(&node_id(&tenant.resource))
+    } else {
+        false
+    };
+
+    let refusal = match (denial, hidden) {
+        (Some((p, reason)), true) => Some((p, format!("{reason:?}"), AppError::NotFound)),
+        (Some((p, reason)), false) => Some((p, format!("{reason:?}"), AppError::PermissionDenied)),
+        (None, true) => Some((
+            ORGANIZATION_VIEW,
+            "NotVisible".to_string(),
+            AppError::NotFound,
+        )),
+        (None, false) => None,
+    };
+    if let Some((permission, reason, error)) = refusal {
+        audit_refusal(&mut tx, &tenant, user.id.0, permission, &reason).await?;
+        tx.commit().await?;
+        return Err(error.into());
     }
     Ok(tenant)
+}
+
+async fn audit_refusal(
+    conn: &mut PgConnection,
+    tenant: &Tenant,
+    user: Uuid,
+    permission: Permission,
+    reason: &str,
+) -> Result<(), ApiError> {
+    let resource_type = match (tenant.resource.project, tenant.resource.workspace) {
+        (Some(_), _) => "project",
+        (None, Some(_)) => "workspace",
+        (None, None) => "organization",
+    };
+    audit::record(
+        conn,
+        &AuditEvent {
+            organization_id: tenant.organization,
+            actor_type: "user",
+            actor_id: Some(user),
+            action: "authorization.denied",
+            resource_type: Some(resource_type),
+            resource_id: Some(node_id(&tenant.resource)),
+            outcome: Outcome::Denied,
+            request_id: Some(&current_request_id()),
+            detail: Some(serde_json::json!({
+                "permission": permission.as_str(),
+                "reason": reason,
+            })),
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uuid::Uuid;
+    use authz::GrantScope;
 
-    fn path(workspace: Option<Uuid>, project: Option<Uuid>) -> ResourcePath {
+    fn path(workspace: Uuid, project: Option<Uuid>) -> ResourcePath {
         ResourcePath {
             organization: Uuid::nil(),
-            workspace,
+            workspace: Some(workspace),
             project,
             environment: None,
         }
     }
 
     #[test]
-    fn a_node_contains_itself_and_what_is_below_it_only() {
-        let (ws, other, prj) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let workspace = path(Some(ws), None);
-        assert!(is_within(&workspace, &workspace));
-        assert!(is_within(&path(Some(ws), Some(prj)), &workspace));
-        assert!(!is_within(&path(Some(other), Some(prj)), &workspace));
-        assert!(!is_within(&path(None, None), &workspace));
+    fn a_project_grant_shows_the_project_and_its_ancestors_only() {
+        let (ws, other_ws, mine, theirs) = (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
+        let tree = [
+            path(ws, None),
+            path(ws, Some(mine)),
+            path(ws, Some(theirs)),
+            path(other_ws, None),
+        ];
+        let viewer = authz::roles::find("viewer")
+            .map(|role| role.expand(Uuid::nil(), GrantScope::Project(mine), None));
+        let visible = visible_nodes(
+            &viewer.unwrap_or_default(),
+            Uuid::nil(),
+            &tree,
+            OffsetDateTime::now_utc(),
+        );
+        assert_eq!(visible, HashSet::from([Uuid::nil(), ws, mine]));
+    }
+
+    #[test]
+    fn without_a_grant_not_even_the_organization_is_visible() {
+        let visible = visible_nodes(&[], Uuid::nil(), &[], OffsetDateTime::now_utc());
+        assert!(visible.is_empty());
     }
 }

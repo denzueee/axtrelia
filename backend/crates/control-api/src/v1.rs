@@ -1,8 +1,8 @@
 //! Version 1 of the public API. Every route is declared in [`api`] together with the access
 //! it requires.
 
+use authz::EnvironmentKind;
 use authz::permissions::{PROJECT_CREATE, PROJECT_MANAGE, WORKSPACE_CREATE};
-use authz::{EnvironmentKind, ResourcePath};
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -144,16 +144,11 @@ async fn list_workspaces(
 ) -> Result<impl IntoResponse, ApiError> {
     let mut tx = begin(&state.pool, &tenant.rls).await?;
     let tree = resources::tree(&mut tx, tenant.organization).await?;
+    let visible = tenant.visible(&tree);
     let items: Vec<Value> = hierarchy::workspaces(&mut tx, tenant.organization)
         .await?
         .into_iter()
-        .filter(|w| {
-            let node = ResourcePath {
-                workspace: Some(w.id.0),
-                ..tenant.resource
-            };
-            tenant.can_see(&node, &tree)
-        })
+        .filter(|w| visible.contains(&w.id.0))
         .map(|w| json!({ "id": w.id.public(), "name": w.name }))
         .collect();
     Ok(ok(items))
@@ -213,16 +208,11 @@ async fn list_projects(
     let workspace = path_workspace(&tenant)?;
     let mut tx = begin(&state.pool, &tenant.rls).await?;
     let tree = resources::tree(&mut tx, tenant.organization).await?;
+    let visible = tenant.visible(&tree);
     let items: Vec<Value> = hierarchy::projects(&mut tx, tenant.organization, workspace)
         .await?
         .into_iter()
-        .filter(|p| {
-            let node = ResourcePath {
-                project: Some(p.id.0),
-                ..tenant.resource
-            };
-            tenant.can_see(&node, &tree)
-        })
+        .filter(|p| visible.contains(&p.id.0))
         .map(|p| {
             json!({ "id": p.id.public(), "workspace_id": p.workspace_id.public(), "name": p.name })
         })
@@ -262,16 +252,11 @@ async fn list_environments(
     let project = path_project(&tenant)?;
     let mut tx = begin(&state.pool, &tenant.rls).await?;
     let tree = resources::tree(&mut tx, tenant.organization).await?;
+    let visible = tenant.visible(&tree);
     let items: Vec<Value> = hierarchy::environments(&mut tx, tenant.organization, project)
         .await?
         .into_iter()
-        .filter(|e| {
-            let node = ResourcePath {
-                environment: Some((e.id.0, e.kind)),
-                ..tenant.resource
-            };
-            tenant.can_see(&node, &tree)
-        })
+        .filter(|e| visible.contains(&e.id.0))
         .map(|e| environment_json(e.id.public(), project, &e.name, e.kind))
         .collect();
     Ok(ok(items))

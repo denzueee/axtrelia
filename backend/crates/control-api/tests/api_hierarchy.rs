@@ -6,6 +6,7 @@
 
 use control_api::access::{Access, Endpoint, Verb};
 use control_api::{AppState, router, v1};
+use http_body_util::BodyExt;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use shared_infra::db::{RlsContext, begin};
@@ -15,6 +16,7 @@ use tenancy::{Actor, users};
 use test_support::TestDb;
 use test_support::idp::TestIdp;
 use time::{Duration, OffsetDateTime};
+use tower::ServiceExt;
 
 struct Api {
     db: TestDb,
@@ -224,14 +226,23 @@ async fn every_declared_endpoint_enforces_its_declaration() {
         match endpoint.access {
             Access::Requires(_) => {
                 assert_eq!(call(Some("viewer")).await, StatusCode::FORBIDDEN, "{label}");
-                assert_eq!(
-                    call(Some("no-role")).await,
-                    StatusCode::FORBIDDEN,
-                    "{label}"
-                );
+                // Below the organization, a node the member cannot see looks missing.
+                let below = endpoint.path.contains("{ws}") || endpoint.path.contains("{project}");
+                let expected = if below {
+                    StatusCode::NOT_FOUND
+                } else {
+                    StatusCode::FORBIDDEN
+                };
+                assert_eq!(call(Some("no-role")).await, expected, "{label}");
             }
             Access::Member => {
                 assert_eq!(call(Some("viewer")).await, StatusCode::OK, "{label}");
+                // Membership without a grant shows nothing.
+                assert_eq!(
+                    call(Some("no-role")).await,
+                    StatusCode::NOT_FOUND,
+                    "{label}"
+                );
             }
             Access::SignedIn => {}
         }
@@ -357,12 +368,16 @@ async fn n06_an_expired_grant_gives_nothing_and_the_refusal_is_audited() {
     let workspaces = format!("/organizations/{}/workspaces", t.org);
     let (status, body) = api.post("erin", &workspaces, json!({ "name": "X" })).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    let (status, list) = api.get("erin", &workspaces).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(list["data"], json!([]));
+    assert_eq!(api.get("erin", &workspaces).await.0, StatusCode::NOT_FOUND);
+    let organization = format!("/organizations/{}", t.org);
+    assert_eq!(
+        api.get("erin", &organization).await.0,
+        StatusCode::NOT_FOUND
+    );
 
     let denials: Vec<(String, Value)> = sqlx::query_as(
-        "SELECT outcome, detail FROM audit_log WHERE action = 'authorization.denied'",
+        "SELECT outcome, detail FROM audit_log
+          WHERE action = 'authorization.denied' AND detail->>'permission' = 'workspace.create'",
     )
     .fetch_all(&api.db.admin)
     .await
@@ -418,6 +433,33 @@ async fn a_project_grant_shows_only_that_project_and_its_workspace() {
     // A project grant gives no right to create workspaces or projects.
     let (status, _) = api.post("dave", &projects, json!({ "name": "Mine" })).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // A refused write on a hidden project looks exactly like one on a project that does not
+    // exist, and the attempt is recorded with its target.
+    let unknown = ProjectId::new().public();
+    for project in [&hidden, &unknown] {
+        let (status, _) = api
+            .post(
+                "dave",
+                &environments(project),
+                json!({ "name": "x", "kind": "staging" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    let targets: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT resource_id FROM audit_log
+          WHERE action = 'authorization.denied' AND resource_type = 'project'",
+    )
+    .fetch_all(&api.db.admin)
+    .await
+    .unwrap();
+    let hidden_id = ProjectId::from_public(&hidden).unwrap().0;
+    assert_eq!(
+        targets,
+        [hidden_id, hidden_id],
+        "the read and the write on the hidden project"
+    );
 }
 
 #[tokio::test]
@@ -509,4 +551,53 @@ async fn bad_input_gets_a_clear_error_and_changes_nothing() {
         .await
         .unwrap();
     assert_eq!(count, 1);
+}
+
+#[tokio::test]
+async fn unreadable_requests_get_the_standard_error_envelope() {
+    let api = Api::start().await;
+    let t = api.tenant("ada").await;
+    let url = format!("{}/organizations/{}/workspaces", api.base, t.org);
+    let token = api.idp.token("ada", "ada");
+    for (content_type, body, expected, code) in [
+        (
+            "text/plain",
+            r#"{"name":"x"}"#,
+            415,
+            "UNSUPPORTED_MEDIA_TYPE",
+        ),
+        ("application/json", "{", 422, "VALIDATION_FAILED"),
+        ("application/json", r#"["Plant"]"#, 422, "VALIDATION_FAILED"),
+    ] {
+        let response = api
+            .client
+            .post(&url)
+            .bearer_auth(&token)
+            .header("content-type", content_type)
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), expected, "{body}");
+        let error: Value = response.json().await.unwrap();
+        assert_eq!(error["error"]["code"], code);
+    }
+
+    // Percent-encoded bytes that are not UTF-8.
+    let (status, body) = api.get("ada", "/organizations/%FF").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"]["code"], "NOT_FOUND");
+
+    // Sent in process: over a socket the server closes before the client finishes sending.
+    let app = router(AppState::new(api.db.app.clone(), api.idp.authenticator()));
+    let request = axum::http::Request::post(format!("/api/v1/organizations/{}/workspaces", t.org))
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from("x".repeat(3 * 1024 * 1024)))
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status().as_u16(), 413);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let error: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(error["error"]["code"], "PAYLOAD_TOO_LARGE");
 }
