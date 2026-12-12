@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+Milestone M2: the plugin contract and the first connector.
+
 ### Added
 - Connector registry and `GET /api/v1/organizations/{org}/connectors`, the catalogue with each manifest.
 - REST connector: `get` and `send`, four authentication types, confined to its base URL. Writes need a connection opened for them; writes to devices stay disabled.
@@ -42,6 +46,7 @@ Milestone M1: tenancy and access control.
 - CI: format, clippy, tests (unit, integration on PostgreSQL in Docker, end-to-end) and a `cargo-deny` supply-chain check.
 - Local development database and role setup (`compose.yaml`, `infra/`).
 
-[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/denzueee/axtrelia/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/denzueee/axtrelia/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/denzueee/axtrelia/releases/tag/v0.1.0
