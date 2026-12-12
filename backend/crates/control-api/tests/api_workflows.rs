@@ -102,6 +102,43 @@ impl Env {
         format!("{}/workflows", self.project)
     }
 
+    /// Puts the workflow's draft live here the way production requires: kept as a version,
+    /// asked for by one person and approved by another.
+    async fn deploy(&self, api: &Api, t: &Tenant, workflow: &str) {
+        let (status, version) = api
+            .post(
+                "ada",
+                &format!("{}/workflows/{workflow}/versions", self.project),
+                json!({}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{version}");
+        api.member(
+            "ada",
+            t,
+            "releaser",
+            Some(("workspace_admin", org_scope(t), None)),
+        )
+        .await;
+        let (status, asked) = api
+            .post(
+                "releaser",
+                &format!("{}/deployments", self.path),
+                json!({ "workflow": workflow, "version": version["data"]["number"] }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{asked}");
+        let id = asked["data"]["id"].as_str().unwrap();
+        let (status, done) = api
+            .post(
+                "ada",
+                &format!("{}/deployments/{id}/approve", self.path),
+                json!({}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{done}");
+    }
+
     async fn run(&self, api: &Api, workflow: &str, body: Value) -> (StatusCode, Value) {
         api.post(
             "ada",
@@ -638,6 +675,8 @@ async fn who_may_see_and_run_what() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{verb:?} {path}");
     }
 
+    production.deploy(&api, &a, &workflow).await;
+
     // An integration developer designs and runs, but not in production.
     api.member(
         "ada",
@@ -707,6 +746,7 @@ async fn a_delivery_key_belongs_to_one_environment() {
             json!({ "name": "trivial", "definition": broken_ok() }),
         )
         .await;
+    production.deploy(&api, &t, &workflow).await;
     let body = json!({ "idempotency_key": "evt-1" });
 
     let (first, a) = staging.run(&api, &workflow, body.clone()).await;
