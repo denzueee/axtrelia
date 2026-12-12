@@ -5,7 +5,7 @@ Illustrative contracts. The OpenAPI file generated from the code becomes the sou
 ## Basics
 
 - Base path `/api/v1`. Breaking change means a new major version; additive changes stay in v1.
-- JSON, `snake_case` fields, RFC 3339 timestamps in UTC, prefixed string IDs.
+- JSON, `snake_case` fields, RFC 3339 timestamps in UTC, prefixed string IDs: a type prefix and 32 hex digits (`org_`, `usr_`, `mbr_`, `wsp_`, `prj_`, `env_`). An id of the wrong shape or type is `404`.
 - Auth: OIDC access token for users (`Authorization: Bearer`), API key or client credentials for service accounts (not built yet). Tenant comes from the credential (see 04). A `401` carries `WWW-Authenticate: Bearer` and never says why the token was refused.
 - Every response carries `request_id`, also sent as `X-Request-Id`.
 - Mutations accept `Idempotency-Key`; the server stores the result for a retention window and replays it.
@@ -44,9 +44,9 @@ Codes are stable strings, upper snake case, listed in the OpenAPI document. Erro
 | Group | Examples | Permission |
 |---|---|---|
 | Auth and profile | `GET /me` (includes memberships) | authenticated |
-| Org structure | `POST /organizations` | authenticated |
-| Org structure | `GET /organizations/{id}/workspaces`, `GET /workspaces/{id}/projects` | `organization.view` |
-| Org structure | `POST /organizations/{id}/workspaces`, `POST /workspaces/{id}/projects` | `workspace.create`, `project.create` |
+| Org structure (built) | `POST /organizations` | authenticated |
+| Org structure (built) | `GET /organizations/{org}`, `GET .../workspaces`, `GET .../workspaces/{ws}/projects`, `GET /organizations/{org}/projects/{project}/environments` | member; lists hold only what the caller can see |
+| Org structure (built) | `POST .../workspaces`, `POST .../workspaces/{ws}/projects`, `POST .../projects/{project}/environments` | `workspace.create`, `project.create`, `project.manage` |
 | Members and roles | `POST /organizations/{id}/invitations`, `PUT /role-bindings` | `organization.manage` |
 | Catalogue | `GET /connectors` | `organization.view` |
 | Catalogue | `POST /connector-installs` | `organization.manage` |
@@ -59,7 +59,11 @@ Codes are stable strings, upper snake case, listed in the OpenAPI document. Erro
 | Alerts | `GET /alerts`, `POST /alerts/{id}/acknowledge`, `/resolve` | operator scope |
 | Audit | `GET /audit-events` | `audit.view` |
 
-Each endpoint in code declares its permission, tenant scope, request and response types, and error set in one macro or attribute. The build fails if one is missing.
+Every endpoint below an organization carries the organization in its path, so the tenant is always named by the request and then proven by a membership.
+
+Each endpoint declares its access (signed in, member, or a permission) where its route is added, and the same declaration is what enforces it, so a route without one does not compile (`control_api::access`). The negative tests are generated from those declarations. Request and response types and the error set are not declared yet; they arrive with the OpenAPI document.
+
+A node is visible to a member who holds `organization.view` on it or on anything below it. A member asking for a node it cannot see gets `404`. Cursor pagination is not built yet: the hierarchy lists return everything.
 
 ## Sample: test a connection
 

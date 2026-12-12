@@ -11,7 +11,7 @@ Rust 1.99.1, Node 24.15.0, pnpm 12.4.1, Docker 29.7.2 are installed. `psql` is m
 | M | Goal | Done when (evidence) |
 |---|---|---|
 | M0 | Repo skeleton, CI, lint, formatting, dev compose with PostgreSQL | CI green on an empty workspace; migrations apply; RLS-lint test passes. **Done in v0.1.0** (29 tests) |
-| M1 | Tenancy and authz core: organization, workspace, project, environment, memberships, roles, audit; IdP spike decided | N-01 to N-09 pass; every endpoint declares a permission. **In progress:** authz core, schema, persistence, database-level negative tests, token verification and `GET /me` done; organization and hierarchy endpoints, the endpoint permission check and the IdP comparison remain |
+| M1 | Tenancy and authz core: organization, workspace, project, environment, memberships, roles, audit; IdP spike decided | The negative tests that apply to these features pass (N-01, N-02, N-06, N-07, N-09; see 04 for where the rest land); every endpoint declares a permission. **In progress:** authz core, schema, persistence, token verification, organization and hierarchy endpoints and the permission declarations done; member and role endpoints and the IdP comparison remain |
 | M2 | Plugin SDKs and registry; REST connector as the first plugin | conformance suite runs; adding a stub plugin touches only its crate and the registry line |
 | M3 | Secrets and connections: schema-driven form, test with classified errors | secret never returned (test); form renders from manifest only |
 | M4 | Modbus TCP read connector and device registry, simulator-based tests | register read against simulator; byte/word order cases tested |
