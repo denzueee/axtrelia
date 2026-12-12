@@ -6,7 +6,7 @@ Illustrative contracts. The OpenAPI file generated from the code becomes the sou
 
 - Base path `/api/v1`. Breaking change means a new major version; additive changes stay in v1.
 - JSON, `snake_case` fields, RFC 3339 timestamps in UTC, prefixed string IDs.
-- Auth: OIDC access token for users, API key or client credentials for service accounts. Tenant comes from the credential (see 04).
+- Auth: OIDC access token for users (`Authorization: Bearer`), API key or client credentials for service accounts (not built yet). Tenant comes from the credential (see 04). A `401` carries `WWW-Authenticate: Bearer` and never says why the token was refused.
 - Every response carries `request_id`, also sent as `X-Request-Id`.
 - Mutations accept `Idempotency-Key`; the server stores the result for a retention window and replays it.
 
@@ -43,7 +43,7 @@ Codes are stable strings, upper snake case, listed in the OpenAPI document. Erro
 
 | Group | Examples | Permission |
 |---|---|---|
-| Auth and profile | `GET /me`, `GET /me/memberships` | authenticated |
+| Auth and profile | `GET /me` (includes memberships) | authenticated |
 | Org structure | `POST /organizations/{id}/workspaces`, `POST /workspaces/{id}/projects` | `workspace.create`, `project.create` |
 | Members and roles | `POST /organizations/{id}/invitations`, `PUT /role-bindings` | `organization.manage` |
 | Catalogue | `GET /connectors`, `POST /connector-installs` | `organization.manage` |

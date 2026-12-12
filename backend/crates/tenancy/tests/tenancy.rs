@@ -18,7 +18,7 @@ use time::{Duration, OffsetDateTime};
 
 async fn sign_in(db: &TestDb, subject: &str) -> User {
     let mut tx = begin(&db.app, &RlsContext::subject(subject)).await.unwrap();
-    let user = users::find_or_create(&mut tx, subject, &format!("User {subject}"))
+    let user = users::find_or_create(&mut tx, subject, Some(&format!("User {subject}")))
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -94,11 +94,25 @@ async fn a_returning_subject_reuses_its_user_and_refreshes_the_display_name() {
     let db = TestDb::start().await;
     let first = sign_in(&db, "sub-1").await;
     let mut tx = begin(&db.app, &RlsContext::subject("sub-1")).await.unwrap();
-    let again = users::find_or_create(&mut tx, "sub-1", "Renamed")
+    let again = users::find_or_create(&mut tx, "sub-1", Some("Renamed"))
         .await
         .unwrap();
     assert_eq!(first.id, again.id);
     assert_eq!(again.display_name, "Renamed");
+}
+
+#[tokio::test]
+async fn a_sign_in_without_a_name_keeps_the_stored_one() {
+    let db = TestDb::start().await;
+    let first = sign_in(&db, "sub-1").await;
+    let mut tx = begin(&db.app, &RlsContext::subject("sub-1")).await.unwrap();
+    let again = users::find_or_create(&mut tx, "sub-1", None).await.unwrap();
+    assert_eq!(again, first);
+
+    drop(tx);
+    let mut tx = begin(&db.app, &RlsContext::subject("sub-2")).await.unwrap();
+    let unnamed = users::find_or_create(&mut tx, "sub-2", None).await.unwrap();
+    assert_eq!(unnamed.display_name, "Unnamed user");
 }
 
 #[tokio::test]

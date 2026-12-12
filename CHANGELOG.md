@@ -5,6 +5,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- `auth` crate: verifies OpenID Connect access tokens with asymmetric keys only, loaded from a JWKS document.
+- `GET /api/v1/me`: the authenticated caller and its memberships. Unauthenticated requests get `401` with `WWW-Authenticate: Bearer`.
+- The service now requires `AUTH_ISSUER`, `AUTH_AUDIENCE` and `AUTH_JWKS_FILE`.
 - `authz` crate: permission catalogue, default roles and a pure, fail-closed decision function with scope, expiry, non-production restriction and approval rules.
 - Migration `0002`: users, memberships, role bindings, workspaces, projects and environments with forced row-level security driven by three server-set settings, and composite foreign keys that make cross-organization references impossible.
 - `tenancy` crate: users, memberships, organization creation (the creator becomes owner, audited), hierarchy, entitlement loading and resource paths. Adding a member, binding a role and changing a member's status are audited; a member cannot change its own membership; a role can only be bound to a scope inside the organization.

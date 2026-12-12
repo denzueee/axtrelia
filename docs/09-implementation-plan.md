@@ -11,7 +11,7 @@ Rust 1.99.1, Node 24.15.0, pnpm 12.4.1, Docker 29.7.2 are installed. `psql` is m
 | M | Goal | Done when (evidence) |
 |---|---|---|
 | M0 | Repo skeleton, CI, lint, formatting, dev compose with PostgreSQL | CI green on an empty workspace; migrations apply; RLS-lint test passes. **Done in v0.1.0** (29 tests) |
-| M1 | Tenancy and authz core: organization, workspace, project, environment, memberships, roles, audit; IdP spike decided | N-01 to N-09 pass; every endpoint declares a permission. **In progress:** authz core, schema, persistence and database-level negative tests done; authentication and the HTTP endpoints remain |
+| M1 | Tenancy and authz core: organization, workspace, project, environment, memberships, roles, audit; IdP spike decided | N-01 to N-09 pass; every endpoint declares a permission. **In progress:** authz core, schema, persistence, database-level negative tests, token verification and `GET /me` done; organization and hierarchy endpoints, the endpoint permission check and the IdP comparison remain |
 | M2 | Plugin SDKs and registry; REST connector as the first plugin | conformance suite runs; adding a stub plugin touches only its crate and the registry line |
 | M3 | Secrets and connections: schema-driven form, test with classified errors | secret never returned (test); form renders from manifest only |
 | M4 | Modbus TCP read connector and device registry, simulator-based tests | register read against simulator; byte/word order cases tested |
@@ -59,7 +59,7 @@ A milestone is done only when its tests exist at every level that applies, pass 
 |---|---|---|
 | D1 | Spike: script components, variables and a prototype through `figcraft-cli run` or `mcp`; record what works | any other design work |
 | D2 | Brand: logo directions, selected mark, icon, favicon, colour and type tokens; name clearance first | public launch |
-| D3 | Slice screens: sign-in, organization and project, connections wizard, workflow designer, notification setup, execution inspector, alerts | M8 |
+| D3 | Slice screens: sign-in, organization and project, connections wizard, workflow designer, notification setup, execution inspector, alerts | M7 (the slice is demonstrated through the UI) |
 | D4 | Remaining screens and the clickable prototype | M10 and beyond |
 
 Mockups are specified screen by screen (route, states, permissions, API calls) so React components can follow them.
