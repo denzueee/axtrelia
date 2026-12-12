@@ -38,10 +38,11 @@ Contracts are `[rec]` and version 0. They freeze only after the first vertical s
 A manifest is checked when it is loaded (`connector-sdk`), and these are refused:
 
 - `config_schema`, `auth_schema` or an operation's input schema that does not set `additionalProperties: false`;
-- a secret in `config_schema`: anything marked `"x-secret": true`, or a property named like one (`password`, `secret`, `token`, `api_key`, ... as the end of the name). Settings are stored as sent;
+- in `config_schema` and `auth_schema`, at any depth: a node without exactly one `type`, an array without `items`, an object whose other properties are neither refused nor of a declared shape, or a keyword outside `type`, `title`, `description`, `default`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `format`, `pattern`, the length, range and count limits and `x-secret`. There are no `$ref`, combinators or pattern properties; a rule that needs them goes in `Connector::validate`;
+- a secret in `config_schema`: anything marked `"x-secret": true`, or a property named like one (it ends in `password`, `passphrase`, `secret`, `secret key`, `access key`, `private key`, `api key`, `token`, `credential`, `authorization` or `cookie`, however it is spelled). Settings are stored as sent;
 - a credential that is not a string, or one named like a secret without `"x-secret": true`;
 - write operations, the `write` capability and `security.writes` that do not agree;
-- a `$ref` to a file or a URL. Validation never reads either.
+- a `$ref` to a file or a URL anywhere. Validation never reads either.
 
 A refused setting names the field and the broken rule, never the value.
 
@@ -65,7 +66,7 @@ pub trait Session: Send + Sync {
 
 `ConnectCtx` carries the tenant, the connection's credentials already resolved, and the egress the connection is allowed. `OpCtx` carries the tenant, a cancellation token and a deadline. `subscribe`, for polling and push, is added with the Modbus connector (M4); metrics and tracing handles with the runtime.
 
-Hosts call adapters only through `connector_sdk::host`, which validates settings before connecting, refuses undeclared operations, checks input and output against the schemas, and cuts a call off at the deadline or on cancellation. Retry, backoff and circuit breaking will wrap the same calls (M5); adapters do not implement them.
+Hosts call adapters only through `connector_sdk::host`, which validates settings before connecting, refuses undeclared operations, checks input and output against the schemas, cuts a call off at the deadline or on cancellation, never gives a public-only connector private egress, and closes a session even after a cancelled call. Retry, backoff and circuit breaking will wrap the same calls (M5); adapters do not implement them.
 
 Writes: the host refuses every `kind: "write"` operation. Enabling them needs a connection policy, `device.command.write`, an environment that permits it and an approval. The adapter never decides authorization.
 
