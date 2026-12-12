@@ -16,7 +16,8 @@ Format: context, decision, alternatives, consequences, status. Status: **accepte
 ## ADR-003 Rust stack candidates
 - Decision `[rec]`: Tokio, Axum, Tower, SQLx (compile-checked SQL, no ORM), Serde, tracing and OpenTelemetry, utoipa for OpenAPI.
 - Alternatives: SeaORM (more abstraction, less visible SQL).
-- Consequences: versions are chosen at scaffold time after reading each crate's current docs. `tokio-modbus` is the Modbus candidate: MIT/Apache-2.0, TCP client and server `[verified]`; release cadence `[unverified]`.
+- Consequences: versions are chosen at scaffold time after reading each crate's current docs. `tokio-modbus` was the Modbus candidate: MIT/Apache-2.0, TCP client and server `[verified]`; release cadence `[unverified]`.
+- Modbus, decided in M4: the connector carries its own codec for the four read functions (`connectors/modbus-tcp/src/protocol.rs`, about 200 lines with the specification's examples as tests) instead of a dependency. A client library brings the write functions with it, and "the device is never written to" is then a check to keep; here it is the absence of any code that could write. The simulator (`modbus-sim`) writes the format out again on its own, so a mistake in the codec is not repeated by its stand-in. Revisit if RTU, TLS or writes are ever needed.
 
 ## ADR-004 Identity from an OIDC provider
 - Decision: AXTRELIA stores user profile links and memberships, not passwords. Login, MFA, email verification and password reset belong to the IdP.

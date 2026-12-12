@@ -37,7 +37,7 @@ Each row becomes a work item with owner and evidence when its module is built. R
   - private ranges open only for a connector whose manifest allows private egress (and, once organization policy exists, only when it agrees); traffic that must not cross the internet, such as credentials over plain http, is limited to private addresses;
   - names are filtered inside the resolver the connection dials from, so a later DNS answer cannot slip past; literals in the URL are checked before the request;
   - redirects are returned, not followed; no proxy is used; credentials in a URL are refused; the response size is capped.
-  An operator can open single addresses. Adapters that are not HTTP (Modbus, databases) must check the same guard before they dial.
+  An operator can open single addresses. Adapters that are not HTTP (Modbus, databases) check the same guard before they dial, through `net_guard::connect_tcp`: a host must be a plain name or address, and every address it resolves to is checked. The Modbus connector dials private addresses only, because the protocol has neither sign-in nor encryption.
 - Workflow limits: max steps, max depth for sub-workflows, no recursion cycles (checked at publish), per-tenant concurrency and rate quotas.
 - Third-party plugins: not in the MVP. See ADR-005.
 
