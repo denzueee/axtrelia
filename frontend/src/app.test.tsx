@@ -638,8 +638,8 @@ describe("workflows and runs", () => {
     fireEvent.change(await input(/Input for this run/), { target: { value: '{"limit": 30}' } });
     await user.click(await button("Start run"));
 
+    await waitFor(() => expect(path()).toBe(`${RUNS}/exe_1`));
     await screen.findByRole("heading", { name: "Too hot" });
-    expect(path()).toBe(`${RUNS}/exe_1`);
     expect(writes()).toEqual([
       { method: "POST", path: `${ENV}/workflows/wfl_1/run`, body: { input: { limit: 30 } } },
     ]);
@@ -996,5 +996,188 @@ describe("notifications", () => {
     const flow = await screen.findByRole("list", { name: "Steps of Tell ops" });
     expect(within(flow).getByText("Notify")).toBeTruthy();
     expect(within(flow).getByText("Alerts · Too hot: {{/input/limit}}")).toBeTruthy();
+  });
+});
+
+describe("deployments", () => {
+  const STAGING = "/o/org_1/p/prj_1/e/env_1/deployments";
+  const LIVE = "/o/org_1/p/prj_1/e/env_2/deployments";
+  const PROJECT = "/organizations/org_1/projects/prj_1";
+  const definition = {
+    start: "only",
+    nodes: { only: { type: "map", output: { says: "hi" } } },
+  } as const;
+  const alarm = {
+    id: "wfl_1",
+    project_id: "prj_1",
+    project: "prj_1",
+    name: "Too hot",
+    description: "",
+    definition,
+  } satisfies FakeData["workflows"][number];
+  const kept = (number: number): FakeData["versions"][number] => ({
+    id: `ver_${number}`,
+    workflow_id: "wfl_1",
+    project: "prj_1",
+    number,
+    definition,
+    note: number === 1 ? "first" : "",
+    created_by: "usr_1",
+    created_at: "2026-01-01T00:00:00Z",
+  });
+  const data = (versions = 0): Partial<FakeData> => ({
+    ...seeded(),
+    workflows: [alarm],
+    versions: Array.from({ length: versions }, (_, i) => kept(i + 1)),
+  });
+  const card = async () => within(await screen.findByRole("listitem", { name: "Too hot" }));
+
+  test("leads from the sidebar and starts empty", async () => {
+    const { user } = open(BASE);
+    await user.click(await screen.findByRole("link", { name: "Deployments" }));
+    await screen.findByText("No workflows yet");
+    expect(path()).toBe(STAGING);
+  });
+
+  test("keeps the draft as a version, with a note", async () => {
+    const { user, writes } = open(STAGING, data());
+    const here = await card();
+    expect(here.getByText("No version yet. Keep the draft as one to deploy it.")).toBeTruthy();
+
+    await user.click(here.getByRole("button", { name: "Keep the draft as a version" }));
+    await user.type(here.getByLabelText("What changed (optional)"), "  after the shutdown ");
+    await user.click(here.getByRole("button", { name: "Keep this version" }));
+
+    await waitFor(() =>
+      expect(here.getByRole("row", { name: /1 after the shutdown/ })).toBeTruthy(),
+    );
+    expect(writes()).toEqual([
+      {
+        method: "POST",
+        path: `${PROJECT}/workflows/wfl_1/versions`,
+        body: { note: "after the shutdown" },
+      },
+    ]);
+  });
+
+  test("outside production a deployment is live at once and a run says which version it used", async () => {
+    const { user, writes } = open(STAGING, data(2));
+    const here = await card();
+    expect(here.getByText("No version is deployed, so Staging runs the draft.")).toBeTruthy();
+
+    await user.click(here.getByRole("button", { name: "Deploy version 1 to Staging" }));
+    await waitFor(() => expect(here.getByText("Live: version 1")).toBeTruthy());
+    await user.click(here.getByRole("button", { name: "Deploy version 2 to Staging" }));
+    await waitFor(() => expect(here.getByText("Live: version 2")).toBeTruthy());
+    expect(here.getByText("Replaced")).toBeTruthy();
+    expect(writes().map((w) => w.body)).toEqual([
+      { workflow: "wfl_1", version: 1 },
+      { workflow: "wfl_1", version: 2 },
+    ]);
+
+    await user.click(await screen.findByRole("link", { name: "Workflows" }));
+    await user.click(await button("Run in Staging"));
+    await user.click(await button("Start run"));
+    await screen.findByRole("heading", { name: "Too hot" });
+    expect(await screen.findByText("Version 2")).toBeTruthy();
+  });
+
+  test("a run of the draft says so", async () => {
+    const { user } = open("/o/org_1/p/prj_1/e/env_1/workflows", data());
+    await user.click(await button("Run in Staging"));
+    await user.click(await button("Start run"));
+    await screen.findByRole("heading", { name: "Too hot" });
+    expect(await screen.findByText("Draft")).toBeTruthy();
+  });
+
+  test("in production a version waits for someone else, and the person who asked cannot approve", async () => {
+    const { user } = open(LIVE, data(1));
+    const here = await card();
+    expect(here.getByText("Nothing runs in Production until a version is approved.")).toBeTruthy();
+
+    await user.click(here.getByRole("button", { name: "Ask to deploy version 1 to Production" }));
+    await here.findByText("Version 1 waits for approval.");
+    expect(here.getByText("Not deployed")).toBeTruthy();
+    // One request waits at a time, so the others cannot be asked for meanwhile.
+    expect(
+      (
+        here.getByRole("button", {
+          name: "Ask to deploy version 1 to Production",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+
+    await user.click(here.getByRole("button", { name: "Approve version 1" }));
+    await here.findByText("Someone else has to approve this.");
+    expect(here.getByText("Not deployed")).toBeTruthy();
+  });
+
+  test("someone else approves, and the version is live", async () => {
+    const { user, api } = open(LIVE, data(1));
+    api.requestsFrom("usr_2");
+    const here = await card();
+    await user.click(here.getByRole("button", { name: "Ask to deploy version 1 to Production" }));
+    await user.click(await here.findByRole("button", { name: "Approve version 1" }));
+    await here.findByText("Live: version 1");
+    expect(here.getByText("Version 1 runs in Production.")).toBeTruthy();
+    expect(here.queryByText("Version 1 waits for approval.")).toBeNull();
+  });
+
+  test("a rejection keeps its reason in the history", async () => {
+    const { user, api, writes } = open(LIVE, data(1));
+    api.requestsFrom("usr_2");
+    const here = await card();
+    await user.click(here.getByRole("button", { name: "Ask to deploy version 1 to Production" }));
+    await user.type(
+      await here.findByLabelText("Reason, when rejecting"),
+      "not before the shutdown",
+    );
+    await user.click(here.getByRole("button", { name: "Reject" }));
+
+    await here.findByText("Rejected");
+    expect(here.getByText(/not before the shutdown/)).toBeTruthy();
+    expect(writes().at(-1)).toMatchObject({ body: { note: "not before the shutdown" } });
+    // After a rejection the version can be asked for again.
+    expect(
+      here.getByRole("button", { name: "Ask to deploy version 1 to Production" }),
+    ).toBeTruthy();
+  });
+
+  test("rolls back to the version before, which is a new entry in the history", async () => {
+    const { user } = open(STAGING, data(2));
+    const here = await card();
+    await user.click(here.getByRole("button", { name: "Deploy version 1 to Staging" }));
+    await here.findByText("Live: version 1");
+    await user.click(here.getByRole("button", { name: "Deploy version 2 to Staging" }));
+    await here.findByText("Live: version 2");
+
+    await user.click(here.getByRole("button", { name: "Roll back to the version before" }));
+    await here.findByText("Live: version 1");
+    expect(here.getByText("Version 1 (rollback)")).toBeTruthy();
+    expect(here.getByText("Rolled back")).toBeTruthy();
+  });
+
+  test("says why a rollback cannot happen", async () => {
+    const { user } = open(STAGING, data(1));
+    const here = await card();
+    await user.click(here.getByRole("button", { name: "Deploy version 1 to Staging" }));
+    await here.findByText("Live: version 1");
+    await user.click(here.getByRole("button", { name: "Roll back to the version before" }));
+    await here.findByText("There is no earlier version to go back to.");
+  });
+
+  test("a workflow that was never approved does not run in production", async () => {
+    const { user } = open("/o/org_1/p/prj_1/e/env_2/workflows", data(1));
+    await user.click(await button("Run in Production"));
+    await user.click(await button("Start run"));
+    await screen.findByText("This workflow is not deployed to this environment.");
+    expect(path()).toBe("/o/org_1/p/prj_1/e/env_2/workflows");
+  });
+
+  test("keeps the section when the environment changes", async () => {
+    const { user } = open(STAGING, data());
+    await screen.findByRole("heading", { name: "Deployments" });
+    await user.selectOptions(await screen.findByLabelText("Environment"), "env_2");
+    await waitFor(() => expect(path()).toBe(LIVE));
   });
 });

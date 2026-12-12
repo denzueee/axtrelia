@@ -31,6 +31,8 @@ export interface Execution {
   id: string;
   environment_id: string;
   workflow_id: string;
+  /** The deployed version it ran, or null when it ran the draft. */
+  version: number | null;
   status: Status;
   input: Record<string, unknown>;
   idempotency_key: string | null;

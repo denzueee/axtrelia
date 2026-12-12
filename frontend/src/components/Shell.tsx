@@ -20,6 +20,7 @@ import {
 } from "../lib/tenant.ts";
 import { useLoad } from "../lib/useLoad.ts";
 import { useServices } from "../services.ts";
+import { deploymentsPath } from "../lib/deployments.ts";
 import { devicesPath } from "../lib/devices.ts";
 import { notificationsPath } from "../lib/notifications.ts";
 import { runsPath, workflowsPath } from "../lib/workflows.ts";
@@ -43,6 +44,7 @@ export function Shell() {
     workflows: workflowsPath,
     notifications: notificationsPath,
     runs: runsPath,
+    deployments: deploymentsPath,
   };
   const pathOfSection = (section && sections[section]) || connectionsPath;
   const { org = "", project: projectId = "", env = "" } = useParams();
@@ -118,6 +120,7 @@ export function Shell() {
         <NavLink to={workflowsPath(org, project.id, environment.id)}>Workflows</NavLink>
         <NavLink to={notificationsPath(org, project.id, environment.id)}>Notifications</NavLink>
         <p className="group">Operate</p>
+        <NavLink to={deploymentsPath(org, project.id, environment.id)}>Deployments</NavLink>
         <NavLink to={devicesPath(org, project.id, environment.id)}>Devices</NavLink>
         <NavLink to={runsPath(org, project.id, environment.id)}>Runs</NavLink>
         <div className="user">
