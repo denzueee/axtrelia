@@ -2,15 +2,18 @@
 import { type Api, ApiError } from "./lib/api.ts";
 import type { Connection, Manifest, TestResult } from "./lib/connections.ts";
 import type { Asset, DataPoint, Reading } from "./lib/devices.ts";
+import type { Delivery } from "./lib/notifications.ts";
 import { type ExecutionDetail, type Workflow, outline } from "./lib/workflows.ts";
 import type { Environment, Organization, Project, Workspace } from "./lib/tenant.ts";
 
 // The real manifest, so the form is tested against what the server sends.
 import modbusManifest from "../../backend/crates/connectors/modbus-tcp/manifest.json";
+import discordManifest from "../../backend/crates/connectors/discord/manifest.json";
 import restManifest from "../../backend/crates/connectors/rest/manifest.json";
 
 export const rest = restManifest as unknown as Manifest;
 export const modbus = modbusManifest as unknown as Manifest;
+export const discord = discordManifest as unknown as Manifest;
 
 export interface FakeData {
   organizations: Organization[];
@@ -23,6 +26,7 @@ export interface FakeData {
   dataPoints: DataPoint[];
   workflows: (Workflow & { project: string })[];
   executions: (ExecutionDetail & { environment: string })[];
+  deliveries: (Delivery & { environment: string })[];
 }
 
 export interface Call {
@@ -54,6 +58,7 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     dataPoints: [],
     workflows: [],
     executions: [],
+    deliveries: [],
     ...structuredClone(initial),
     manifests: initial.manifests ?? [rest],
   };
@@ -79,6 +84,40 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
   };
 
   let outcome: "running" | "succeeded" | "failed" = "succeeded";
+  /** What a provider says to the next test message: null when it takes it. */
+  let refusal: { class: string; message: string } | null = null;
+
+  /** The record of messages, and a test message sent through a channel. */
+  function notificationsOf(
+    environment: string,
+    method: string,
+    parts: string[],
+    input: Record<string, unknown>,
+  ) {
+    if (parts[0] === "deliveries") {
+      return data.deliveries.filter((d) => d.environment === environment);
+    }
+    // notifications/test
+    if (method !== "POST") throw notFound();
+    const channel = data.connections.find((c) => c.id === input.channel) ?? fail();
+    const delivery = {
+      id: `dlv_${data.deliveries.length + 1}`,
+      environment,
+      connection_id: channel.id,
+      execution_id: null,
+      node: null,
+      kind: "test" as const,
+      text: String(input.text ?? "Test message from AXTRELIA."),
+      state: refusal ? ("failed" as const) : ("sent" as const),
+      attempt: 1,
+      message_id: refusal ? null : "m_1",
+      error: refusal,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:01Z",
+    };
+    data.deliveries.unshift(delivery);
+    return delivery;
+  }
 
   /** Workflows of a project, and what the server says about a definition that cannot run. */
   function workflowsOf(
@@ -290,6 +329,9 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     if (collection === "workflows" || collection === "executions") {
       return runsOf(environment, method, parts.slice(6), input);
     }
+    if (collection === "deliveries" || collection === "notifications") {
+      return notificationsOf(environment, method, parts.slice(6), input);
+    }
     if (collection === "assets" || collection === "data-points") {
       return registry(collection, method, environment, parts.slice(7), input);
     }
@@ -357,6 +399,10 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     /** What the next readings answer. */
     answerReadings(next: Reading) {
       reading = next;
+    },
+    /** The provider refuses test messages from now on, or takes them again with null. */
+    answerMessages(next: { class: string; message: string } | null) {
+      refusal = next;
     },
     /** How the next runs end. */
     answerRuns(next: "running" | "succeeded" | "failed") {

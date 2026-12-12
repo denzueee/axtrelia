@@ -8,6 +8,7 @@ import { ConnectionForm } from "./pages/ConnectionForm.tsx";
 import { Connections } from "./pages/Connections.tsx";
 import { Devices } from "./pages/Devices.tsx";
 import { Enter } from "./pages/Enter.tsx";
+import { Notifications } from "./pages/Notifications.tsx";
 import { PointForm } from "./pages/PointForm.tsx";
 import { RunDetail, Runs } from "./pages/Runs.tsx";
 import { Callback, SignIn } from "./pages/SignIn.tsx";
@@ -51,6 +52,9 @@ export function App() {
           <Route path="connections" element={<Connections />} />
           <Route path="connections/new" element={<ConnectionForm />} />
           <Route path="connections/:connection" element={<ConnectionForm />} />
+          <Route path="notifications" element={<Notifications />} />
+          <Route path="notifications/new" element={<ConnectionForm channels />} />
+          <Route path="notifications/:connection" element={<ConnectionForm channels />} />
           <Route path="devices" element={<Devices />} />
           <Route path="devices/new" element={<AssetForm />} />
           <Route path="devices/:asset" element={<AssetForm />} />

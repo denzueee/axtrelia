@@ -8,7 +8,7 @@ import { App } from "./App.tsx";
 import { ApiError } from "./lib/api.ts";
 import type { Auth } from "./lib/auth.ts";
 import { ServicesContext } from "./services.ts";
-import { type FakeData, fakeApi, modbus, rest, seeded } from "./testing.ts";
+import { type FakeData, discord, fakeApi, modbus, rest, seeded } from "./testing.ts";
 
 afterEach(cleanup);
 
@@ -784,5 +784,204 @@ describe("workflows and runs", () => {
     await user.click(await button("Delete it"));
     await screen.findByText("No workflows yet");
     expect(writes().map((call) => call.method)).toEqual(["PATCH", "DELETE"]);
+  });
+});
+
+describe("notifications", () => {
+  const NOTIFICATIONS = "/o/org_1/p/prj_1/e/env_1/notifications";
+  const ENV = "/organizations/org_1/projects/prj_1/environments/env_1";
+  const WEBHOOK = "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwx";
+
+  const alerts: FakeData["connections"][number] = {
+    id: "conn_5",
+    environment: "env_1",
+    environment_id: "env_1",
+    connector_id: "discord",
+    connector_version: "0.1.0",
+    name: "Alerts",
+    config: { username: "Plant" },
+    writes: false,
+    credentials: [{ name: "webhook_url", version: 1, updated_at: null }],
+  };
+  const sent: FakeData["deliveries"][number] = {
+    id: "dlv_1",
+    environment: "env_1",
+    connection_id: "conn_5",
+    execution_id: "exe_7",
+    node: "tell",
+    kind: "workflow",
+    text: "Supply 24.5 degC is above 20",
+    state: "sent",
+    attempt: 1,
+    message_id: "m_1",
+    error: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:01Z",
+  };
+  const data = (): Partial<FakeData> => ({
+    ...seeded(),
+    manifests: [rest, discord],
+    connections: [stored, alerts],
+    deliveries: [sent],
+  });
+
+  test("leads from the sidebar and starts empty", async () => {
+    const { user } = open(BASE, { ...seeded(), manifests: [rest, discord] });
+    await user.click(await screen.findByRole("link", { name: "Notifications" }));
+    await screen.findByText("No channels in Staging yet");
+    await screen.findByText("Nothing has been sent in Staging yet.");
+    expect(path()).toBe(NOTIFICATIONS);
+  });
+
+  test("shows a channel here and not among the connections, and keeps the section", async () => {
+    const { user } = open(BASE, data());
+    await screen.findByRole("listitem", { name: "Service desk" });
+    expect(screen.queryByRole("listitem", { name: "Alerts" })).toBeNull();
+
+    await user.click(screen.getByRole("link", { name: "Notifications" }));
+    await screen.findByRole("listitem", { name: "Alerts" });
+    expect(screen.queryByRole("listitem", { name: "Service desk" })).toBeNull();
+
+    await user.selectOptions(screen.getByLabelText("Environment"), "env_2");
+    expect(path()).toBe("/o/org_1/p/prj_1/e/env_2/notifications");
+  });
+
+  test("lists what was sent, with the run that sent it", async () => {
+    open(NOTIFICATIONS, {
+      ...data(),
+      deliveries: [
+        { ...sent, id: "dlv_2", execution_id: null, node: null, kind: "test", text: "Hello" },
+        {
+          ...sent,
+          id: "dlv_3",
+          state: "failed",
+          error: { class: "rate_limited", message: "Discord asks to slow down" },
+        },
+        sent,
+      ],
+    });
+    const table = await screen.findByRole("table", { name: "Messages sent in Staging" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]!).getByText("Sent")).toBeTruthy();
+    expect(within(rows[0]!).getByText("A test")).toBeTruthy();
+    expect(within(rows[1]!).getByText("Not sent")).toBeTruthy();
+    expect(within(rows[1]!).getByText(/Discord asks to slow down/)).toBeTruthy();
+    const link = within(rows[2]!).getByRole("link", { name: "A run, step tell" });
+    expect(link.getAttribute("href")).toBe("/o/org_1/p/prj_1/e/env_1/runs/exe_7");
+  });
+
+  test("sends a test message and shows it in the record", async () => {
+    const { user, writes } = open(NOTIFICATIONS, data());
+
+    await user.click(await button("Send a test message"));
+
+    await screen.findByText("The provider took the message.");
+    expect(writes()).toEqual([
+      { method: "POST", path: `${ENV}/notifications/test`, body: { channel: "conn_5" } },
+    ]);
+    await screen.findByText("A test");
+  });
+
+  test("says why the provider did not take a test message", async () => {
+    const { user, api } = open(NOTIFICATIONS, data());
+    api.answerMessages({
+      class: "authentication",
+      message: "Discord does not accept this webhook",
+    });
+
+    await user.click(await button("Send a test message"));
+
+    await screen.findByText("Discord does not accept this webhook", { selector: "span" });
+    expect(screen.getAllByText("Not sent").length).toBeGreaterThan(0);
+  });
+
+  test("asks to wait when a channel was tried a moment ago", async () => {
+    const { user, api } = open(NOTIFICATIONS, data());
+    api.failNext(
+      "POST",
+      "/notifications/test",
+      new ApiError(429, "RATE_LIMITED", "Too many requests. Try again in a moment.", [], "req_9"),
+    );
+
+    await user.click(await button("Send a test message"));
+
+    await screen.findByText("Too many requests. Try again in a moment.");
+  });
+
+  test("adds a channel from the form of its provider, which needs no write permission", async () => {
+    const { user, writes } = open(`${NOTIFICATIONS}/new`, {
+      ...seeded(),
+      manifests: [rest, discord],
+    });
+
+    expect(await screen.findByRole("radio", { name: /Discord/ })).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: /REST/ })).toBeNull();
+    expect(screen.queryByLabelText("Allow writes")).toBeNull();
+    await user.type(await input(/^Name \(required\)/), "Alerts");
+    const url = await input(/^Channel webhook URL/);
+    expect(url.getAttribute("type")).toBe("password");
+    await user.type(url, WEBHOOK);
+    await user.click(await button("Save"));
+
+    await screen.findByText("Where Cooling loop sends messages from Staging");
+    expect(path()).toBe(NOTIFICATIONS);
+    expect(writes()[0]).toMatchObject({
+      method: "POST",
+      path: `${ENV}/connections`,
+      body: {
+        connector_id: "discord",
+        name: "Alerts",
+        writes: false,
+        credentials: { webhook_url: WEBHOOK },
+      },
+    });
+    await screen.findByRole("listitem", { name: "Alerts" });
+    expect(document.body.textContent).not.toContain("abcdefghijklmnopqrstuvwx");
+  });
+
+  test("changes and deletes a channel, going back to notifications", async () => {
+    const { user, writes } = open(NOTIFICATIONS, data());
+    await user.click(await screen.findByRole("link", { name: "Edit" }));
+    const name = await input(/^Name \(required\)/);
+    await user.clear(name);
+    await user.type(name, "On call");
+    await user.click(await button("Save"));
+    await screen.findByRole("listitem", { name: "On call" });
+    expect(path()).toBe(NOTIFICATIONS);
+    expect(writes()[0]).toMatchObject({
+      method: "PATCH",
+      path: `${ENV}/connections/conn_5`,
+      body: { name: "On call" },
+    });
+
+    await user.click(await button("Delete"));
+    expect(writes()).toHaveLength(1);
+    await user.click(await button("Delete it"));
+    await screen.findByText("No channels in Staging yet");
+  });
+
+  test("shows a notify node in the flow of a workflow", async () => {
+    open("/o/org_1/p/prj_1/e/env_1/workflows", {
+      ...seeded(),
+      workflows: [
+        {
+          id: "wfl_9",
+          project_id: "prj_1",
+          project: "prj_1",
+          name: "Tell ops",
+          description: "",
+          definition: {
+            start: "tell",
+            nodes: {
+              tell: { type: "notify", channel: "Alerts", text: "Too hot: {{/input/limit}}" },
+            },
+          },
+        },
+      ],
+    });
+    const flow = await screen.findByRole("list", { name: "Steps of Tell ops" });
+    expect(within(flow).getByText("Notify")).toBeTruthy();
+    expect(within(flow).getByText("Alerts · Too hot: {{/input/limit}}")).toBeTruthy();
   });
 });

@@ -360,6 +360,50 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     await page.getByRole("link", { name: "Connections" }).click();
   });
 
+  await test.step("a channel is added, kept apart from the connections, and never shows its secret", async () => {
+    // The message itself is covered by the API tests against stand-ins of Discord and Telegram:
+    // a browser test must not send anything to a real service.
+    const webhook = `https://discord.com/api/webhooks/123456789012345678/${"x".repeat(40)}`;
+    await page.getByRole("link", { name: "Notifications" }).click();
+    await expect(page.getByText("No channels in Staging yet")).toBeVisible();
+    await expect(page.getByText("Nothing has been sent in Staging yet.")).toBeVisible();
+    await accessible(page);
+
+    await page.getByRole("link", { name: "Add a channel" }).click();
+    await expect(page.getByRole("radio", { name: /Telegram/ })).toBeVisible();
+    await expect(page.getByRole("radio", { name: /REST API/ })).toHaveCount(0);
+    await expect(page.getByLabel("Allow writes")).toHaveCount(0);
+    await page.getByRole("radio", { name: /Discord/ }).check();
+    await page.getByLabel("Name (required)").fill("Alerts");
+    await page.getByLabel("Channel webhook URL").fill("https://example.com/nope");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Not in the expected form.")).toBeVisible();
+    await accessible(page);
+    await page.getByLabel("Channel webhook URL").fill(webhook);
+    await page.getByRole("button", { name: "Save" }).click();
+
+    const card = page.getByRole("listitem", { name: "Alerts" });
+    await expect(card).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("x".repeat(40));
+    await accessible(page);
+
+    // It is a channel, so the list of connections does not show it.
+    await page.getByRole("link", { name: "Connections" }).click();
+    await expect(page.getByRole("listitem", { name: "Alerts" })).toHaveCount(0);
+
+    // The stored webhook is kept when only the name changes.
+    await page.getByRole("link", { name: "Notifications" }).click();
+    await card.getByRole("link", { name: "Edit" }).click();
+    await page.getByLabel("Name (required)").fill("On call");
+    await page.getByRole("button", { name: "Save" }).click();
+    const renamed = page.getByRole("listitem", { name: "On call" });
+    await expect(renamed).toBeVisible();
+    await renamed.getByRole("button", { name: "Delete" }).click();
+    await renamed.getByRole("button", { name: "Delete it" }).click();
+    await expect(page.getByText("No channels in Staging yet")).toBeVisible();
+    await page.getByRole("link", { name: "Connections" }).click();
+  });
+
   await test.step("delete the connection", async () => {
     const card = page.getByRole("listitem", { name: "Service desk" });
     await card.getByRole("button", { name: "Delete" }).click();

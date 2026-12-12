@@ -14,12 +14,17 @@ import {
   mayAllowWrites,
 } from "../lib/connections.ts";
 import { type Value, build, initialValues, placeIssues, visibleFields } from "../lib/schema.ts";
+import { notificationsPath } from "../lib/notifications.ts";
 import { connectionsPath } from "../lib/tenant.ts";
 import { useLoad } from "../lib/useLoad.ts";
 import { useServices } from "../services.ts";
 import { TestSummary } from "./TestSummary.tsx";
 
-export function ConnectionForm() {
+/**
+ * Connections to systems, or, with `channels`, the channels messages are sent through. Both
+ * are connections; they are kept on separate screens because people look for them apart.
+ */
+export function ConnectionForm({ channels = false }: { channels?: boolean }) {
   const { api } = useServices();
   const { organization, project, environment } = useTenant();
   const { connection: id } = useParams();
@@ -38,9 +43,17 @@ export function ConnectionForm() {
     <Form
       key={`${base}/${id ?? "new"}`}
       base={base}
-      manifests={load.data.manifests}
+      channels={channels}
+      manifests={load.data.manifests.filter(
+        (m) =>
+          (m.category === "messaging") === channels || m.id === load.data!.connection?.connector_id,
+      )}
       connection={load.data.connection}
-      back={connectionsPath(organization.id, project.id, environment.id)}
+      back={(channels ? notificationsPath : connectionsPath)(
+        organization.id,
+        project.id,
+        environment.id,
+      )}
     />
   );
 }
@@ -59,8 +72,10 @@ function Form({
   base,
   manifests,
   connection,
+  channels,
   back,
 }: {
+  channels: boolean;
   base: string;
   manifests: Manifest[];
   connection: Connection | undefined;
@@ -107,7 +122,16 @@ function Form({
   /** What would be sent, or nothing when the form already shows why it cannot be. */
   function prepare(saving: boolean) {
     const built = build(manifest!, values);
-    const problems = { ...built.problems };
+    // A credential that is stored is not missing; it only has to be entered again when the
+    // settings change, which is checked below.
+    const storedKeys = new Set(
+      fields.filter((f) => f.part === "auth" && stored.includes(f.name)).map((f) => f.key),
+    );
+    const problems = Object.fromEntries(
+      Object.entries(built.problems).filter(
+        ([key, text]) => !(storedKeys.has(key) && text === "Required."),
+      ),
+    );
     if (saving && !name.trim()) problems.name = "Required.";
     const before = connection && build(manifest!, initialValues(manifest!, connection.config));
     const configChanged = !before || canonical(before.config) !== canonical(built.config);
@@ -200,16 +224,20 @@ function Form({
   return (
     <>
       <PageHead
-        title={connection ? `Edit ${connection.name}` : "New connection"}
-        subtitle="The form comes from the connector, so every connector gets one"
+        title={connection ? `Edit ${connection.name}` : channels ? "New channel" : "New connection"}
+        subtitle={
+          channels
+            ? "Where messages go. The form comes from the provider"
+            : "The form comes from the connector, so every connector gets one"
+        }
       >
         <Link className="button button-ghost" to={back}>
-          Back to connections
+          {channels ? "Back to notifications" : "Back to connections"}
         </Link>
       </PageHead>
       <div className="form-grid">
         <fieldset className="card connectors" disabled={connection !== undefined}>
-          <legend>Connector</legend>
+          <legend>{channels ? "Provider" : "Connector"}</legend>
           {manifests.map((m) => (
             <label key={m.id} className="choice">
               <input
@@ -277,7 +305,7 @@ function Form({
           {failure !== undefined && <ErrorNotice error={failure} />}
           <div className="actions">
             <button type="button" className="button" disabled={busy !== undefined} onClick={test}>
-              {busy === "test" ? "Testing…" : "Test connection"}
+              {busy === "test" ? "Testing…" : channels ? "Test channel" : "Test connection"}
             </button>
             <button type="submit" className="button button-primary" disabled={busy !== undefined}>
               {busy === "save" ? "Saving…" : "Save"}
