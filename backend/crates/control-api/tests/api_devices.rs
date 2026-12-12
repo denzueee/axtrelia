@@ -97,6 +97,16 @@ async fn a_data_point_is_registered_and_read_from_the_device() {
     let (_, assets) = api.get("ada", &env.assets()).await;
     assert_eq!(assets["data"][0]["name"], "Chiller 1");
     assert_eq!(assets["data"][0]["description"], "Roof, north");
+    // A description may run over several lines; a name may not.
+    let (status, body) = api
+        .post(
+            "ada",
+            &env.assets(),
+            json!({ "name": "Chiller 2", "description": "Roof\nnorth side" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["description"], "Roof\nnorth side");
     let (_, points) = api.get("ada", &env.points()).await;
     assert_eq!(points["data"][0]["unit"], "degC");
 
@@ -242,6 +252,15 @@ async fn a_data_point_is_changed_and_removed_and_its_connection_is_held() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let (_, reading) = api.post("ada", &format!("{one}/read"), json!({})).await;
     assert_eq!(reading["data"]["value"], 77.0);
+    // A new read without a path forgets the old one, which described another output.
+    let (status, body) = patch(json!({ "operation": "read_registers", "input": input })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["value_path"], "");
+    let (status, body) = patch(json!({
+        "operation": "read_registers", "input": input, "value_path": "/values/0",
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     let (status, _) = patch(json!({
         "operation": "read_registers", "input": { "table": "holding", "address": 0, "count": 999 },
     }))

@@ -524,3 +524,35 @@ async fn every_change_is_audited_without_the_readings_input() {
         ["asset.create", "data_point.create", "data_point.delete"]
     );
 }
+
+#[tokio::test]
+async fn an_environment_is_removed_after_its_data_points() {
+    let db = TestDb::start().await;
+    let org = Org::new(&db, "ada").await;
+    let asset = org.asset(&db, org.staging, "Chiller").await;
+    let plc = org.connection(&db, org.staging, "plc").await;
+    point(&db, &org, org.staging, asset, plc, "Supply")
+        .await
+        .unwrap();
+    let remove = || {
+        sqlx::query("DELETE FROM environments WHERE id = $1")
+            .bind(org.staging.0)
+            .execute(&db.admin)
+    };
+
+    // The cascade reaches the connection while a data point still reads through it.
+    assert!(remove().await.is_err());
+    // With the data points gone first, the rest follows.
+    sqlx::query("DELETE FROM data_points WHERE environment_id = $1")
+        .bind(org.staging.0)
+        .execute(&db.admin)
+        .await
+        .unwrap();
+    remove().await.unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM assets WHERE organization_id = $1")
+        .bind(org.id.0)
+        .fetch_one(&db.admin)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}

@@ -38,6 +38,9 @@ CREATE TABLE data_points (
   FOREIGN KEY (organization_id, environment_id, asset_id)
     REFERENCES assets (organization_id, environment_id, id) ON DELETE CASCADE,
   FOREIGN KEY (organization_id, environment_id, connection_id)
+    -- RESTRICT keeps a connection that points read through. PostgreSQL checks it while the
+    -- cascade from an environment runs, so removing an environment must delete its data points
+    -- first, in an earlier statement (a test pins this).
     REFERENCES connections (organization_id, environment_id, id) ON DELETE RESTRICT
 );
 CREATE INDEX data_points_connection ON data_points (organization_id, connection_id);

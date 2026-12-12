@@ -77,12 +77,27 @@ fn point_id(params: &HashMap<String, String>) -> Result<DataPointId, ApiError> {
 }
 
 fn text(value: Option<&str>, field: &str, max: usize) -> Result<Option<String>, ApiError> {
+    clean(value, field, max, false)
+}
+
+/// Text that may run over several lines, such as a description.
+fn lines(value: Option<&str>, field: &str, max: usize) -> Result<Option<String>, ApiError> {
+    clean(value, field, max, true)
+}
+
+fn clean(
+    value: Option<&str>,
+    field: &str,
+    max: usize,
+    multiline: bool,
+) -> Result<Option<String>, ApiError> {
     let Some(value) = value else { return Ok(None) };
     let value = value.trim();
     if value.chars().count() > max {
         return Err(invalid(field, "too_long"));
     }
-    if value.chars().any(char::is_control) {
+    let allowed = |c: char| multiline && matches!(c, '\n' | '\r' | '\t');
+    if value.chars().any(|c| c.is_control() && !allowed(c)) {
         return Err(invalid(field, "has_control_characters"));
     }
     Ok(Some(value.to_string()))
@@ -141,7 +156,7 @@ pub async fn create_asset(
 ) -> Result<impl IntoResponse, ApiError> {
     let environment = environment(&tenant)?;
     let name = clean_name(&body.name, 100)?;
-    let description = text(body.description.as_deref(), "description", 500)?.unwrap_or_default();
+    let description = lines(body.description.as_deref(), "description", 500)?.unwrap_or_default();
     let request_id = current_request_id();
     let mut tx = begin(&state.pool, &tenant.rls).await?;
     let id = devices::create_asset(
@@ -175,7 +190,7 @@ pub async fn update_asset(
         .as_deref()
         .map(|n| clean_name(n, 100))
         .transpose()?;
-    let description = text(body.description.as_deref(), "description", 500)?;
+    let description = lines(body.description.as_deref(), "description", 500)?;
     let request_id = current_request_id();
     let mut tx = begin(&state.pool, &tenant.rls).await?;
     devices::update_asset(
@@ -239,7 +254,7 @@ fn check_read(
     input: &Value,
 ) -> Result<(), ApiError> {
     if holds_nul(input) {
-        return Err(invalid("input", "must not contain a NUL character"));
+        return Err(invalid("input", "must_not_contain_nul"));
     }
     let connector = connector(state, connector_id)?;
     let manifest = connector.manifest();
@@ -344,6 +359,8 @@ pub async fn update_point(
         (Some(operation), Some(input)) => Some((operation.as_str(), input)),
         _ => None,
     };
+    // A path chosen for the old operation's output may point at nothing in the new one.
+    let path = path.or_else(|| read.map(|_| String::new()));
     devices::update_point(
         &mut tx,
         tenant.organization,
@@ -505,12 +522,15 @@ fn reading_json(
             } else {
                 output.pointer(&point.value_path)
             };
+            // The cap holds for the value too: with an empty path it is the whole output.
             let small = output.to_string().len() <= MAX_OUTPUT;
+            let value_too_big = value.is_some_and(|v| v.to_string().len() > MAX_OUTPUT);
+            let value = value.filter(|_| !value_too_big);
             json!({
                 "ok": true,
                 "value": value,
                 "output": small.then_some(output),
-                "output_omitted": !small,
+                "output_omitted": !small || value_too_big,
                 "latency_ms": latency,
                 "read_at": read_at,
             })
@@ -524,5 +544,63 @@ fn reading_json(
             "latency_ms": latency,
             "read_at": read_at,
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::EnvironmentId;
+
+    use super::*;
+
+    fn point(path: &str) -> DataPoint {
+        DataPoint {
+            id: DataPointId::new(),
+            environment_id: EnvironmentId::new(),
+            asset_id: AssetId::new(),
+            connection_id: ConnectionId::new(),
+            name: "p".into(),
+            unit: String::new(),
+            operation: "get".into(),
+            input: json!({}),
+            value_path: path.into(),
+        }
+    }
+
+    fn reading(path: &str, output: Value) -> Value {
+        reading_json(&point(path), &Ok(output), StdInstant::now())
+    }
+
+    #[test]
+    fn a_small_reading_is_sent_whole() {
+        let body = reading("/values/0", json!({ "values": [24.5] }));
+        assert_eq!(body["value"], 24.5);
+        assert_eq!(body["output"], json!({ "values": [24.5] }));
+        assert_eq!(body["output_omitted"], false);
+    }
+
+    #[test]
+    fn a_large_output_is_not_sent_even_as_the_value() {
+        let big = "x".repeat(MAX_OUTPUT + 1);
+        let body = reading("", json!({ "text": big }));
+        assert_eq!(body["value"], Value::Null);
+        assert_eq!(body["output"], Value::Null);
+        assert_eq!(body["output_omitted"], true);
+    }
+
+    #[test]
+    fn a_small_value_is_kept_when_only_the_output_is_large() {
+        let big = "x".repeat(MAX_OUTPUT + 1);
+        let body = reading("/n", json!({ "n": 7, "text": big }));
+        assert_eq!(body["value"], 7);
+        assert_eq!(body["output"], Value::Null);
+        assert_eq!(body["output_omitted"], true);
+    }
+
+    #[test]
+    fn a_path_that_finds_nothing_is_no_value_and_not_an_omission() {
+        let body = reading("/missing", json!({ "n": 1 }));
+        assert_eq!(body["value"], Value::Null);
+        assert_eq!(body["output_omitted"], false);
     }
 }

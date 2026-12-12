@@ -231,6 +231,8 @@ const ISSUES: Record<string, string> = {
   must_be_a_json_pointer: "Start with a slash, like /values/0.",
   no_such_thing_in_this_environment: "Not found in this environment.",
   too_long: "Too long.",
+  operation_and_input_change_together: "The operation and its input change together.",
+  must_not_contain_nul: "Has a character that cannot be stored.",
   required: "Required.",
   address_not_allowed: "This address is not allowed.",
   not_an_http_url: "Enter an http or https address.",

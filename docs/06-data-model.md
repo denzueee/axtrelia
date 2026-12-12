@@ -44,7 +44,8 @@ CREATE POLICY tenant_isolation ON projects
 -- connections and connection_secrets: see backend/migrations/0003_connections.up.sql
 -- assets and data_points: see backend/migrations/0004_devices.up.sql. A data point names an
 -- asset and a connection of the same environment (composite foreign keys). Deleting an asset
--- deletes its data points; a connection that data points read through cannot be deleted.
+-- deletes its data points; a connection that data points read through cannot be deleted, and
+-- neither can an environment until its data points are deleted in an earlier statement.
 
 CREATE TABLE audit_log (
   id uuid PRIMARY KEY, organization_id uuid NOT NULL,
