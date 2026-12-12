@@ -38,6 +38,11 @@ fn is_header_value(value: &str) -> bool {
 /// servers and proxies decode separators or treat `..;` as `..`, so those are refused along
 /// with queries and dot segments.
 pub(crate) fn path_is_safe(path: &str) -> bool {
+    // The URL parser removes some of these, so what it sends would differ from what was
+    // checked. A space that is meant goes in as `%20`.
+    if path.chars().any(|c| c.is_control() || c == ' ') {
+        return false;
+    }
     let lower = path.to_ascii_lowercase();
     if !lower.starts_with('/')
         || lower.contains(['?', '#', '\\'])
