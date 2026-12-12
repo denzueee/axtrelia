@@ -331,6 +331,26 @@ pub async fn get(
         .ok_or(ConnectionError::NotFound)
 }
 
+/// Like [`get`], and the row stays locked until the transaction ends: what is checked against
+/// the stored settings is still true when [`update`] writes.
+pub async fn get_for_update(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+    environment: EnvironmentId,
+    id: ConnectionId,
+) -> Result<Connection, ConnectionError> {
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM connections
+          WHERE organization_id = $1 AND environment_id = $2 AND id = $3 FOR UPDATE",
+    )
+    .bind(organization.0)
+    .bind(environment.0)
+    .bind(id.0)
+    .fetch_one(&mut *conn)
+    .await?;
+    get(conn, organization, environment, id).await
+}
+
 pub async fn update(
     conn: &mut PgConnection,
     keyring: &Keyring,
