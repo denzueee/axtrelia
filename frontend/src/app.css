@@ -620,3 +620,111 @@ fieldset.field > .error {
   padding-block: 4px;
   cursor: pointer;
 }
+
+/* designer */
+.palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.designer-body {
+  grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+}
+.canvas {
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-card, 12px);
+  background: var(--bg-subtle);
+  min-height: 160px;
+}
+.canvas-empty {
+  color: var(--text-muted);
+}
+.canvas-inner {
+  position: relative;
+  margin-inline: auto;
+}
+.canvas-inner svg {
+  position: absolute;
+  inset: 0;
+}
+.edge {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+}
+.edge-head {
+  fill: var(--text-muted);
+}
+.edge-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+}
+.canvas-node {
+  position: absolute;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-content: center;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface, #fff);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.canvas-node small {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.canvas-node.is-selected {
+  border-color: var(--accent-default);
+  box-shadow: 0 0 0 2px var(--accent-default);
+}
+.canvas-node.has-problem {
+  border-color: var(--status-danger);
+}
+.canvas-node.not-reached {
+  border-style: dashed;
+}
+.tag {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  font-size: 11px;
+  font-weight: 600;
+}
+.tag-danger {
+  color: var(--status-danger);
+}
+.node-panel {
+  display: grid;
+  gap: 12px;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border-default);
+}
+.tabs [role="tab"] {
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  font: 600 14px var(--font);
+  cursor: pointer;
+}
+.tabs [role="tab"][aria-selected="true"] {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent-default);
+}

@@ -1,7 +1,8 @@
 /** Creates or changes a workflow. The server checks the definition and says what is wrong. */
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
+import { Designer } from "../components/Designer.tsx";
 import { Flow } from "../components/Flow.tsx";
 import { useTenant } from "../components/Shell.tsx";
 import { ErrorNotice, Loading, PageHead } from "../components/ui.tsx";
@@ -47,6 +48,12 @@ function place(field: string | null): string {
   return parts[0] === "nodes" ? parts.slice(1).join(" › ") || "nodes" : parts.join(" › ");
 }
 
+/** The node a place in the definition belongs to: `definition/nodes/check/then` is `check`. */
+function nodeOf(field: string | null): string[] {
+  const parts = (field ?? "").split("/");
+  return parts[1] === "nodes" && parts[2] ? [parts[2]] : [];
+}
+
 function Form({ base, workflow, back }: { base: string; workflow: Workflow | null; back: string }) {
   const { api } = useServices();
   const navigate = useNavigate();
@@ -55,6 +62,9 @@ function Form({ base, workflow, back }: { base: string; workflow: Workflow | nul
   const [text, setText] = useState(pretty(workflow?.definition ?? STARTER));
   const [nameProblem, setNameProblem] = useState<string>();
   const [problems, setProblems] = useState<string[]>([]);
+  const [flagged, setFlagged] = useState<ReadonlySet<string>>(new Set());
+  const [tab, setTab] = useState<"designer" | "json">("designer");
+  const [changed, setChanged] = useState(false);
   const [failure, setFailure] = useState<unknown>();
   const [busy, setBusy] = useState(false);
 
@@ -65,10 +75,24 @@ function Form({ base, workflow, back }: { base: string; workflow: Workflow | nul
     definition = undefined;
   }
 
+  // Leaving the page with changes that were not saved asks first.
+  useEffect(() => {
+    if (!changed) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [changed]);
+
+  const edit = (next: string) => {
+    setText(next);
+    setChanged(true);
+  };
+
   async function save(event: FormEvent) {
     event.preventDefault();
     setFailure(undefined);
     setProblems([]);
+    setFlagged(new Set());
     setNameProblem(undefined);
     if (!name.trim()) {
       setNameProblem("Required.");
@@ -83,6 +107,7 @@ function Form({ base, workflow, back }: { base: string; workflow: Workflow | nul
       const body = { name: name.trim(), description: description.trim(), definition };
       if (workflow) await api.patch(`${base}/workflows/${workflow.id}`, body);
       else await api.post(`${base}/workflows`, body);
+      setChanged(false);
       navigate(back);
       return;
     } catch (error) {
@@ -92,6 +117,7 @@ function Form({ base, workflow, back }: { base: string; workflow: Workflow | nul
           if (detail.field === "name") setNameProblem(issueText(detail.issue));
           else rest.push(detail);
         }
+        setFlagged(new Set(rest.flatMap((d) => nodeOf(d.field))));
         setProblems(
           rest.map((d) => {
             const where = place(d.field);
@@ -143,29 +169,60 @@ function Form({ base, workflow, back }: { base: string; workflow: Workflow | nul
             onChange={(event) => setDescription(event.target.value)}
           />
         </div>
-        <div className="split">
-          <div className="field">
-            <label htmlFor="wf-definition">Definition (JSON)</label>
-            <textarea
-              id="wf-definition"
-              className="code"
-              rows={22}
-              spellCheck={false}
-              value={text}
-              aria-invalid={problems.length > 0 ? true : undefined}
-              aria-describedby={problems.length > 0 ? "wf-definition-errors" : undefined}
-              onChange={(event) => setText(event.target.value)}
-            />
-          </div>
-          <div>
-            <h2>Flow</h2>
+        <div className="tabs" role="tablist" aria-label="How to edit the workflow">
+          {(["designer", "json"] as const).map((which) => (
+            <button
+              key={which}
+              type="button"
+              role="tab"
+              id={`tab-${which}`}
+              aria-selected={tab === which}
+              aria-controls={`panel-${which}`}
+              onClick={() => setTab(which)}
+            >
+              {which === "designer" ? "Designer" : "JSON"}
+            </button>
+          ))}
+        </div>
+        {tab === "designer" ? (
+          <div role="tabpanel" id="panel-designer" aria-labelledby="tab-designer">
             {definition && typeof definition === "object" ? (
-              <Flow definition={definition} label="Flow of this definition" />
+              <Designer
+                definition={definition}
+                flagged={flagged}
+                onChange={(next) => edit(pretty(next))}
+              />
             ) : (
-              <p className="help">The flow shows once the JSON is valid.</p>
+              <p className="help">
+                The definition is not valid JSON, so it cannot be drawn. Fix it in the JSON tab.
+              </p>
             )}
           </div>
-        </div>
+        ) : (
+          <div className="split" role="tabpanel" id="panel-json" aria-labelledby="tab-json">
+            <div className="field">
+              <label htmlFor="wf-definition">Definition (JSON)</label>
+              <textarea
+                id="wf-definition"
+                className="code"
+                rows={22}
+                spellCheck={false}
+                value={text}
+                aria-invalid={problems.length > 0 ? true : undefined}
+                aria-describedby={problems.length > 0 ? "wf-definition-errors" : undefined}
+                onChange={(event) => edit(event.target.value)}
+              />
+            </div>
+            <div>
+              <h2>Flow</h2>
+              {definition && typeof definition === "object" ? (
+                <Flow definition={definition} label="Flow of this definition" />
+              ) : (
+                <p className="help">The flow shows once the JSON is valid.</p>
+              )}
+            </div>
+          </div>
+        )}
         {problems.length > 0 && (
           <div className="notice notice-danger" role="alert" id="wf-definition-errors">
             <strong>This workflow cannot run yet:</strong>

@@ -356,6 +356,7 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     };
     const broken = structuredClone(definition);
     broken.nodes.check.then = "nowhere";
+    await page.getByRole("tab", { name: "JSON" }).click();
     await page.getByLabel(/^Definition/).fill(JSON.stringify(broken, null, 2));
     await page.getByRole("button", { name: "Save" }).click();
     await expect(
@@ -365,6 +366,18 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
 
     await page.getByLabel(/^Definition/).fill(JSON.stringify(definition, null, 2));
     await expect(page.getByRole("list", { name: "Flow of this definition" })).toBeVisible();
+
+    // The same workflow is drawn in the designer, where a node is picked and changed.
+    await page.getByRole("tab", { name: "Designer" }).click();
+    const canvas = page.getByRole("group", { name: "Workflow canvas" });
+    await expect(canvas.getByRole("button", { name: /^Read read, start/ })).toBeVisible();
+    await canvas.getByRole("button", { name: /^Notify notify/ }).click();
+    const panel = page.getByRole("complementary", { name: "Node notify" });
+    await expect(panel.getByLabel("Channel")).toHaveValue("Ops chat");
+    await accessible(page);
+    await panel
+      .getByLabel("Message")
+      .fill("Outlet is at {{/read/value}} {{/read/unit}}, above {{/input/limit}}.");
     await page.getByRole("button", { name: "Save" }).click();
 
     const card = page.getByRole("listitem", { name: "Too hot" });
