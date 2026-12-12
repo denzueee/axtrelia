@@ -6,19 +6,42 @@ use control_api::{AppState, db, registry, router};
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt().with_target(false).init();
     let command = std::env::args().nth(1);
+    // Before logging is set up: logs go to standard output, which here is often appended to the
+    // key file.
+    if command.as_deref() == Some("keygen") {
+        return keygen();
+    }
+    tracing_subscriber::fmt().with_target(false).init();
     let result = match command.as_deref() {
         Some("migrate") => migrate().await,
         None | Some("serve") => serve().await,
         Some(other) => Err(format!(
-            "unknown command `{other}`; use `serve` or `migrate`"
+            "unknown command `{other}`; use `serve`, `migrate` or `keygen <id>`"
         )),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             tracing::error!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Prints one new line for the key file. Only the key goes to standard output.
+fn keygen() -> ExitCode {
+    let line = std::env::args()
+        .nth(2)
+        .ok_or_else(|| "usage: control-api keygen <id>, for example keygen 2026-12".to_string())
+        .and_then(|id| secrets::Keyring::generate_line(&id).map_err(|e| e.to_string()));
+    match line {
+        Ok(line) => {
+            println!("{}", line.as_str());
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("{message}");
             ExitCode::FAILURE
         }
     }
@@ -48,12 +71,20 @@ async fn serve() -> Result<(), String> {
         keys = authenticator.key_count(),
         "token verification keys loaded"
     );
+    let keys = zeroize::Zeroizing::new(
+        std::fs::read_to_string(&cfg.secret_key_file)
+            .map_err(|e| format!("SECRET_KEY_FILE could not be read: {}", e.kind()))?,
+    );
+    let keyring = secrets::Keyring::parse(&keys).map_err(|e| format!("SECRET_KEY_FILE: {e}"))?;
     let connectors = registry::connectors().map_err(|e| format!("connector registry: {e}"))?;
     let listener = tokio::net::TcpListener::bind(cfg.bind_addr)
         .await
         .map_err(|e| format!("bind: {e}"))?;
     tracing::info!(addr = %cfg.bind_addr, "listening");
-    let state = AppState::new(pool, Arc::new(authenticator)).with_connectors(connectors);
+    let state = AppState::new(pool, Arc::new(authenticator))
+        .with_connectors(connectors)
+        .with_keyring(keyring)
+        .with_private_egress(cfg.allow_private_egress);
     axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await

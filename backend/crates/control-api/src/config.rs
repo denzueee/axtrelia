@@ -13,6 +13,10 @@ pub struct ServeConfig {
     pub auth_audience: String,
     /// Path of a JWKS document holding the identity provider's public signing keys.
     pub auth_jwks_file: String,
+    /// Path of the master keys that encrypt stored credentials.
+    pub secret_key_file: String,
+    /// Whether connectors may reach private networks. Off unless switched on.
+    pub allow_private_egress: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -33,6 +37,15 @@ impl ServeConfig {
         let auth_issuer = non_empty(&get, "AUTH_ISSUER", &mut problems);
         let auth_audience = non_empty(&get, "AUTH_AUDIENCE", &mut problems);
         let auth_jwks_file = non_empty(&get, "AUTH_JWKS_FILE", &mut problems);
+        let secret_key_file = non_empty(&get, "SECRET_KEY_FILE", &mut problems);
+        let allow_private_egress = match get("ALLOW_PRIVATE_EGRESS").as_deref() {
+            None | Some("" | "false") => false,
+            Some("true") => true,
+            Some(_) => {
+                problems.push("ALLOW_PRIVATE_EGRESS must be true or false".to_string());
+                false
+            }
+        };
         let bind = get("BIND_ADDR").unwrap_or_else(|| DEFAULT_BIND.to_string());
         let bind_addr = match bind.parse::<SocketAddr>() {
             Ok(a) => Some(a),
@@ -47,6 +60,7 @@ impl ServeConfig {
             auth_issuer,
             auth_audience,
             auth_jwks_file,
+            secret_key_file,
         ) {
             (
                 Some(database_url),
@@ -54,12 +68,15 @@ impl ServeConfig {
                 Some(auth_issuer),
                 Some(auth_audience),
                 Some(auth_jwks_file),
+                Some(secret_key_file),
             ) if problems.is_empty() => Ok(Self {
                 database_url,
                 bind_addr,
                 auth_issuer,
                 auth_audience,
                 auth_jwks_file,
+                secret_key_file,
+                allow_private_egress,
             }),
             _ => Err(problems),
         }
@@ -110,11 +127,12 @@ mod tests {
         move |k| map.get(k).cloned()
     }
 
-    const REQUIRED: [(&str, &str); 4] = [
+    const REQUIRED: [(&str, &str); 5] = [
         ("DATABASE_URL", "postgres://x"),
         ("AUTH_ISSUER", "https://idp.example.test"),
         ("AUTH_AUDIENCE", "axtrelia-api"),
         ("AUTH_JWKS_FILE", "/etc/axtrelia/jwks.json"),
+        ("SECRET_KEY_FILE", "/etc/axtrelia/secrets.key"),
     ];
 
     #[test]
@@ -134,6 +152,7 @@ mod tests {
                 "AUTH_ISSUER is required".to_string(),
                 "AUTH_AUDIENCE is required".to_string(),
                 "AUTH_JWKS_FILE is required".to_string(),
+                "SECRET_KEY_FILE is required".to_string(),
             ]
         );
     }
@@ -146,10 +165,25 @@ mod tests {
             ("AUTH_ISSUER", "i"),
             ("AUTH_AUDIENCE", "a"),
             ("AUTH_JWKS_FILE", "f"),
+            ("SECRET_KEY_FILE", "k"),
         ]))
         .unwrap_err();
         assert_eq!(err.len(), 2);
         assert!(err.iter().all(|m| !m.contains("s3cret")));
+    }
+
+    #[test]
+    fn private_egress_is_off_unless_said_so_exactly() {
+        let with = |value: &'static str| {
+            let mut pairs = REQUIRED.to_vec();
+            pairs.push(("ALLOW_PRIVATE_EGRESS", value));
+            ServeConfig::from_lookup(lookup(&pairs)).map(|c| c.allow_private_egress)
+        };
+        let unset = ServeConfig::from_lookup(lookup(&REQUIRED)).map(|c| c.allow_private_egress);
+        assert_eq!(unset, Ok(false));
+        assert_eq!(with("false"), Ok(false));
+        assert_eq!(with("true"), Ok(true));
+        assert!(with("yes").is_err());
     }
 
     #[test]

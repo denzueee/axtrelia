@@ -9,6 +9,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use connector_sdk::Connector;
+use secrets::Keyring;
 use serde_json::json;
 use shared_kernel::{AppError, prefixed_id};
 use sqlx::PgPool;
@@ -21,6 +22,11 @@ pub struct AppState {
     pub authenticator: Arc<dyn Authenticator>,
     /// What the catalogue offers; see [`crate::registry`].
     pub connectors: Arc<[Arc<dyn Connector>]>,
+    /// Encrypts stored credentials. Without it, connections with credentials are unavailable.
+    pub keyring: Option<Arc<Keyring>>,
+    /// Whether connectors that ask for it may reach private networks. The operator decides;
+    /// there is no per-organization policy yet.
+    pub private_egress: bool,
     /// Upper bound for the readiness probe, so it answers even when the database hangs.
     pub ready_timeout: Duration,
 }
@@ -31,12 +37,24 @@ impl AppState {
             pool,
             authenticator,
             connectors: Arc::new([]),
+            keyring: None,
+            private_egress: false,
             ready_timeout: Duration::from_secs(2),
         }
     }
 
     pub fn with_connectors(mut self, connectors: Vec<Arc<dyn Connector>>) -> Self {
         self.connectors = connectors.into();
+        self
+    }
+
+    pub fn with_keyring(mut self, keyring: Keyring) -> Self {
+        self.keyring = Some(Arc::new(keyring));
+        self
+    }
+
+    pub fn with_private_egress(mut self, allowed: bool) -> Self {
+        self.private_egress = allowed;
         self
     }
 

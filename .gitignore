@@ -12,3 +12,5 @@ test-results/
 .DS_Store
 # Downloaded from the identity provider for local runs.
 jwks.json
+# Master keys for stored credentials. Never commit one.
+*.key

@@ -563,11 +563,13 @@ dependencies = [
  "auth",
  "authz",
  "axum",
+ "connections",
  "connector-rest",
  "connector-sdk",
  "http-body-util",
  "jsonwebtoken",
  "reqwest",
+ "secrets",
  "serde",
  "serde_json",
  "shared-infra",
@@ -581,6 +583,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
