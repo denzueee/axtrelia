@@ -33,3 +33,14 @@ export function useLoad<T>(key: string, loader: () => Promise<T>): Load<T> {
     reload,
   };
 }
+
+/**
+ * The last answer for `key`, shown while a refresh is on its way, so a screen that asks again
+ * every second does not flash its loading state. A new `key` starts empty.
+ */
+export function useKept<T>(key: string, data: T | undefined): T | undefined {
+  const [kept, setKept] = useState<{ key: string; data: T }>();
+  // Remembering what arrived while rendering is the documented way to derive state from props.
+  if (data !== undefined && kept?.data !== data) setKept({ key, data });
+  return data ?? (kept?.key === key ? kept.data : undefined);
+}

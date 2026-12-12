@@ -15,6 +15,8 @@ const organization = `E2E ${stamp}`;
 
 let target: Server;
 let targetUrl: string;
+/** What the target system was asked to do, to check what a run did. */
+const asked: { method?: string; url?: string; key?: string; body: string }[] = [];
 let device: SocketServer;
 let deviceAddress: { host: string; port: number };
 
@@ -36,7 +38,19 @@ test.beforeAll(async () => {
   const host = privateAddress();
   target = createServer((request, response) => {
     const ok = request.headers.authorization === `Bearer ${TOKEN}`;
-    response.writeHead(ok ? 200 : 401, { "content-type": "application/json" }).end("{}");
+    let body = "";
+    request.on("data", (chunk) => (body += chunk));
+    request.on("end", () => {
+      if (request.method === "POST") {
+        asked.push({
+          method: request.method,
+          url: request.url,
+          key: request.headers["idempotency-key"] as string | undefined,
+          body,
+        });
+      }
+      response.writeHead(ok ? 200 : 401, { "content-type": "application/json" }).end("{}");
+    });
   });
   await new Promise<void>((resolve) => target.listen(0, host, resolve));
   const address = target.address();
@@ -211,7 +225,96 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     await accessible(page);
   });
 
+  await test.step("a workflow reads the device and tells the system, and the run shows every step", async () => {
+    // Writes are off until someone turns them on for the connection.
+    await page.getByRole("link", { name: "Connections" }).click();
+    await page
+      .getByRole("listitem", { name: "Service desk" })
+      .getByRole("link", { name: "Edit" })
+      .click();
+    await page.getByLabel("Allow writes").check();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("listitem", { name: "Service desk" })).toBeVisible();
+
+    await page.getByRole("link", { name: "Workflows", exact: true }).click();
+    await expect(page.getByText("No workflows yet")).toBeVisible();
+    await accessible(page);
+    await page.getByRole("link", { name: "Create the first workflow" }).click();
+    await page.getByLabel(/^Name/).fill("Too hot");
+    const definition = {
+      start: "read",
+      nodes: {
+        read: {
+          type: "read_point",
+          asset: "Chiller 1",
+          data_point: "Outlet temperature",
+          next: "check",
+        },
+        check: {
+          type: "condition",
+          left: { $ref: "/read/value" },
+          op: "gt",
+          right: { $ref: "/input/limit" },
+          then: "tell",
+        },
+        tell: {
+          type: "call",
+          connection: "Service desk",
+          operation: "send",
+          input: {
+            method: "POST",
+            path: "/tickets",
+            body: { temperature: { $ref: "/read/value" } },
+          },
+        },
+      },
+    };
+    const broken = structuredClone(definition);
+    broken.nodes.check.then = "nowhere";
+    await page.getByLabel(/^Definition/).fill(JSON.stringify(broken, null, 2));
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(
+      page.getByText("check \u203A then: Goes to a node that is not defined."),
+    ).toBeVisible();
+    await accessible(page);
+
+    await page.getByLabel(/^Definition/).fill(JSON.stringify(definition, null, 2));
+    await expect(page.getByRole("list", { name: "Flow of this definition" })).toBeVisible();
+    await page.getByRole("button", { name: "Save" }).click();
+
+    const card = page.getByRole("listitem", { name: "Too hot" });
+    await expect(card.getByRole("list", { name: "Steps of Too hot" })).toBeVisible();
+    await accessible(page);
+
+    await card.getByRole("button", { name: "Run in Staging" }).click();
+    await card.getByLabel(/Input for this run/).fill('{"limit": 20}');
+    await card.getByRole("button", { name: "Start run" }).click();
+
+    const steps = page.getByRole("region", { name: "Steps" });
+    await expect(steps.getByText("Succeeded")).toHaveCount(3);
+    await steps.getByText("Output of read").click();
+    await expect(steps.getByText('"value": 42')).toBeVisible();
+    await accessible(page);
+
+    // The system was told once, with the key that makes a repeat harmless.
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.url).toBe("/tickets");
+    expect(JSON.parse(asked[0]?.body ?? "{}")).toEqual({ temperature: 42 });
+    expect(asked[0]?.key).toMatch(/^exe_[0-9a-z]+:tell$/);
+
+    await page.getByRole("link", { name: "Runs", exact: true }).click();
+    const row = page.getByRole("row", { name: /Too hot/ });
+    await expect(row.getByText("Succeeded")).toBeVisible();
+    await accessible(page);
+
+    // Production has none of this, and the section stays when the environment changes.
+    await page.getByLabel("Environment").selectOption({ label: "Production" });
+    await expect(page.getByText("No runs in Production yet")).toBeVisible();
+    await page.getByLabel("Environment").selectOption({ label: "Staging" });
+  });
+
   await test.step("a refused input is shown, and nothing is stored", async () => {
+    await page.getByRole("link", { name: "Devices" }).click();
     const asset = page.getByRole("listitem", { name: "Chiller 1" });
     await asset.getByRole("link", { name: "Edit Outlet temperature" }).click();
     await page.getByLabel("Count (required)").fill("999");
@@ -245,6 +348,16 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     await card.getByRole("button", { name: "Delete" }).click();
     await card.getByRole("button", { name: "Delete it" }).click();
     await expect(card).toHaveCount(0);
+  });
+
+  await test.step("deleting a workflow takes its runs with it", async () => {
+    await page.getByRole("link", { name: "Workflows", exact: true }).click();
+    await page.getByRole("button", { name: "Delete Too hot" }).click();
+    await page.getByRole("button", { name: "Delete it" }).click();
+    await expect(page.getByText("No workflows yet")).toBeVisible();
+    await page.getByRole("link", { name: "Runs", exact: true }).click();
+    await expect(page.getByText("No runs in Staging yet")).toBeVisible();
+    await page.getByRole("link", { name: "Connections" }).click();
   });
 
   await test.step("delete the connection", async () => {
