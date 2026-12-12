@@ -69,6 +69,8 @@ pub struct Execution {
     pub failure: Option<Failure>,
     pub started_at: OffsetDateTime,
     pub finished_at: Option<OffsetDateTime>,
+    /// The deployed version this run used; empty for a run of the draft.
+    pub version: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -317,6 +319,7 @@ fn execution_of(row: &PgRow) -> Result<Execution, WorkflowError> {
         }),
         started_at: row.try_get("started_at")?,
         finished_at: row.try_get("finished_at")?,
+        version: row.try_get("version_number")?,
     })
 }
 
@@ -329,8 +332,8 @@ pub async fn start_execution(
     actor: Actor<'_>,
 ) -> Result<(Execution, bool), WorkflowError> {
     // The workflow must belong to the project of the environment it runs in.
-    let definition: Value = sqlx::query_scalar(
-        "SELECT w.definition FROM workflows w
+    let (kind, draft): (String, Value) = sqlx::query_as(
+        "SELECT e.kind, w.definition FROM workflows w
            JOIN environments e ON e.organization_id = w.organization_id
                               AND e.project_id = w.project_id
           WHERE w.organization_id = $1 AND w.id = $2 AND e.id = $3",
@@ -340,12 +343,31 @@ pub async fn start_execution(
     .bind(new.environment.0)
     .fetch_one(&mut *conn)
     .await?;
+    // A run uses the version that is deployed in its environment. Where none is, production
+    // refuses to run and the other environments run the draft, so a workflow can be tried
+    // before it is ever deployed.
+    let deployed: Option<(Value, i32)> = sqlx::query_as(
+        "SELECT v.definition, v.number FROM deployments d
+           JOIN workflow_versions v ON v.organization_id = d.organization_id AND v.id = d.version_id
+          WHERE d.organization_id = $1 AND d.environment_id = $2 AND d.workflow_id = $3
+            AND d.status = 'active'",
+    )
+    .bind(organization.0)
+    .bind(new.environment.0)
+    .bind(new.workflow.0)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (definition, version) = match deployed {
+        Some((definition, number)) => (definition, Some(number)),
+        None if kind == "production" => return Err(WorkflowError::NotDeployed),
+        None => (draft, None),
+    };
     let id = ExecutionId::new();
     let created = sqlx::query(
         "INSERT INTO executions
            (id, organization_id, environment_id, workflow_id, definition, input, status,
-            idempotency_key)
-         VALUES ($1, $2, $3, $4, $5, $6, 'running', $7)
+            idempotency_key, version_number)
+         VALUES ($1, $2, $3, $4, $5, $6, 'running', $7, $8)
          ON CONFLICT (organization_id, environment_id, workflow_id, idempotency_key)
            WHERE idempotency_key IS NOT NULL DO NOTHING",
     )
@@ -356,6 +378,7 @@ pub async fn start_execution(
     .bind(&definition)
     .bind(new.input)
     .bind(new.idempotency_key)
+    .bind(version)
     .execute(&mut *conn)
     .await?
     .rows_affected()
