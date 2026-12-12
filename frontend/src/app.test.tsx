@@ -86,7 +86,7 @@ describe("getting in", () => {
     const data = seeded();
     data.environments!.reverse();
     open("/", data);
-    await waitFor(() => expect(path()).toBe(BASE));
+    await waitFor(() => expect(path()).toBe("/o/org_1/p/prj_1/e/env_1/dashboard"));
   });
 
   test("a project that is not visible is not found", async () => {
@@ -1696,5 +1696,629 @@ describe("runtimes", () => {
     await user.selectOptions(await screen.findByLabelText("Environment"), "Production");
     await screen.findByText("No runtimes in Production yet");
     expect(path()).toBe("/o/org_1/p/prj_1/e/env_2/runtimes");
+  });
+});
+
+describe("members", () => {
+  const MEMBERS = "/o/org_1/p/prj_1/e/env_1/members";
+  const API = "/organizations/org_1";
+  const ada: FakeData["members"][number] = {
+    id: "mbr_1",
+    organization: "org_1",
+    user_id: "usr_1",
+    display_name: "Ada Rivera",
+    status: "active",
+    role_bindings: [
+      {
+        id: "rb_1",
+        role: "organization_owner",
+        scope_type: "organization",
+        scope_id: "org_1",
+        expires_at: null,
+      },
+    ],
+  };
+  const bob: FakeData["members"][number] = {
+    id: "mbr_2",
+    organization: "org_1",
+    user_id: "usr_2",
+    display_name: "Bob Chen",
+    status: "active",
+    role_bindings: [
+      {
+        id: "rb_1",
+        role: "viewer",
+        scope_type: "project",
+        scope_id: "prj_1",
+        expires_at: "2020-01-01T23:59:59Z",
+      },
+    ],
+  };
+  const data = (): Partial<FakeData> => ({ ...seeded(), members: [ada, bob] });
+  const card = async (name: string) => within(await screen.findByRole("listitem", { name }));
+
+  test("leads from the sidebar and shows who has what, and where", async () => {
+    const { user } = open(BASE, data());
+    await user.click(await screen.findByRole("link", { name: "Members" }));
+    expect(path()).toBe(MEMBERS);
+    const owner = await card("Ada Rivera");
+    expect(owner.getByText("Organization owner")).toBeTruthy();
+    expect(owner.getByText(/Whole organization: Demo Industries/)).toBeTruthy();
+    const viewer = await card("Bob Chen");
+    expect(viewer.getByText("Viewer")).toBeTruthy();
+    expect(viewer.getByText(/Project: Cooling loop · ended 2020-01-01/)).toBeTruthy();
+    expect(viewer.getByText("usr_2")).toBeTruthy();
+  });
+
+  test("shows a member without a name by the id, and one without a role as seeing nothing", async () => {
+    open(MEMBERS, {
+      ...seeded(),
+      members: [{ ...bob, display_name: null, role_bindings: [] }],
+    });
+    const found = await card("usr_2");
+    expect(found.getByText("No role yet, so this person can see nothing.")).toBeTruthy();
+  });
+
+  test("adds a person by id", async () => {
+    const { user, writes, api } = open(MEMBERS, data());
+    await user.type(await input("Their user id"), "  usr_3 ");
+    await user.click(await button("Add the person"));
+    expect(await screen.findByText("Added. Give them a role below.")).toBeTruthy();
+    expect(writes()).toEqual([
+      { method: "POST", path: `${API}/members`, body: { user_id: "usr_3" } },
+    ]);
+    expect(api.data.members.map((m) => m.user_id)).toContain("usr_3");
+    await card("usr_3");
+    expect(((await input("Their user id")) as HTMLInputElement).value).toBe("");
+  });
+
+  test("says why an id was not taken", async () => {
+    const { user } = open(MEMBERS, data());
+    const add = (await button("Add the person")) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    await user.type(await input("Their user id"), "nobody");
+    await user.click(add);
+    expect(await screen.findByText("Some values are not valid.")).toBeTruthy();
+    await user.clear(await input("Their user id"));
+    await user.type(await input("Their user id"), "usr_2");
+    await user.click(await button("Add the person"));
+    expect(await screen.findByText("That person is already a member.")).toBeTruthy();
+  });
+
+  test("gives a role to one environment, until a day", async () => {
+    const { user, writes, api } = open(MEMBERS, data());
+    const bobs = await card("Bob Chen");
+    await user.click(bobs.getByRole("button", { name: "Give a role to Bob Chen" }));
+    await user.selectOptions(bobs.getByLabelText("Role"), "Integration developer");
+    // What the role holds is one click away, and says where it is held.
+    await user.click(bobs.getByText("What Integration developer may do"));
+    expect(bobs.getByText("deployment.create (outside production only)")).toBeTruthy();
+    expect(bobs.getByText("integration.design")).toBeTruthy();
+
+    await user.selectOptions(bobs.getByLabelText("Covers"), "Environment");
+    await user.selectOptions(bobs.getByLabelText("Environment"), "Staging");
+    await user.type(bobs.getByLabelText("Until (optional)"), "2099-01-31");
+    await user.click(bobs.getByRole("button", { name: "Give the role" }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({
+      method: "POST",
+      path: `${API}/members/mbr_2/role-bindings`,
+      body: {
+        role: "integration_developer",
+        scope_type: "environment",
+        scope_id: "env_1",
+        expires_at: "2099-01-31T23:59:59Z",
+      },
+    });
+    expect(
+      await (await card("Bob Chen")).findByText(/Environment: Staging · until 2099-01-31/),
+    ).toBeTruthy();
+    expect(api.data.members[1]!.role_bindings).toHaveLength(2);
+  });
+
+  test("a grant that covers the whole organization names no place", async () => {
+    const { user, writes } = open(MEMBERS, data());
+    const bobs = await card("Bob Chen");
+    await user.click(bobs.getByRole("button", { name: "Give a role to Bob Chen" }));
+    expect(bobs.queryByLabelText("Project")).toBeNull();
+    await user.click(bobs.getByRole("button", { name: "Give the role" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]?.body).toEqual({
+      role: "organization_owner",
+      scope_type: "organization",
+      scope_id: "org_1",
+      expires_at: null,
+    });
+  });
+
+  test("the place to choose follows what is covered", async () => {
+    const { user } = open(MEMBERS, data());
+    const bobs = await card("Bob Chen");
+    await user.click(bobs.getByRole("button", { name: "Give a role to Bob Chen" }));
+    await user.selectOptions(bobs.getByLabelText("Covers"), "Workspace");
+    expect(
+      within(bobs.getByLabelText("Workspace")).getByRole("option", { name: "Plant North" }),
+    ).toBeTruthy();
+    await user.selectOptions(bobs.getByLabelText("Covers"), "Project");
+    expect(
+      within(bobs.getByLabelText("Project")).getByRole("option", { name: "Cooling loop" }),
+    ).toBeTruthy();
+    await user.selectOptions(bobs.getByLabelText("Covers"), "Environment");
+    expect(within(bobs.getByLabelText("Environment")).getAllByRole("option")).toHaveLength(2);
+  });
+
+  test("shows a refused grant, such as one to yourself", async () => {
+    const { user } = open(MEMBERS, data());
+    const mine = await card("Ada Rivera");
+    await user.click(mine.getByRole("button", { name: "Give a role to Ada Rivera" }));
+    await user.click(mine.getByRole("button", { name: "Give the role" }));
+    expect(await mine.findByText("You cannot change your own access.")).toBeTruthy();
+    // The form stays, so nothing typed is lost.
+    expect(mine.getByRole("button", { name: "Give the role" })).toBeTruthy();
+  });
+
+  test("takes a role away after asking twice", async () => {
+    const { user, writes } = open(MEMBERS, data());
+    const bobs = await card("Bob Chen");
+    await user.click(bobs.getByRole("button", { name: "Remove Viewer, Cooling loop" }));
+    await user.click(bobs.getByRole("button", { name: "Keep it" }));
+    expect(writes()).toEqual([]);
+    await user.click(bobs.getByRole("button", { name: "Remove Viewer, Cooling loop" }));
+    await user.click(bobs.getByRole("button", { name: "Take it away" }));
+    await waitFor(() =>
+      expect(writes()).toEqual([
+        { method: "DELETE", path: `${API}/members/mbr_2/role-bindings/rb_1`, body: undefined },
+      ]),
+    );
+    expect(await (await card("Bob Chen")).findByText(/No role yet/)).toBeTruthy();
+  });
+
+  test("suspends and reactivates", async () => {
+    const { user, writes } = open(MEMBERS, data());
+    const bobs = await card("Bob Chen");
+    await user.click(bobs.getByRole("button", { name: "Suspend Bob Chen" }));
+    expect(await (await card("Bob Chen")).findByText("Suspended")).toBeTruthy();
+    await user.click(
+      await (await card("Bob Chen")).findByRole("button", { name: "Reactivate Bob Chen" }),
+    );
+    expect(await (await card("Bob Chen")).findByText("Active")).toBeTruthy();
+    expect(writes().map((w) => w.body)).toEqual([{ status: "suspended" }, { status: "active" }]);
+  });
+
+  test("tells a person who may not manage members", async () => {
+    const { api } = open(MEMBERS, data());
+    api.failNext(
+      "GET",
+      "/members",
+      new ApiError(403, "PERMISSION_DENIED", "You may not do that.", [], "req_test"),
+    );
+    expect(await screen.findByText("You may not do that.")).toBeTruthy();
+  });
+});
+
+describe("audit log", () => {
+  const AUDIT = "/o/org_1/p/prj_1/e/env_1/audit";
+  const entry = (n: number, change: Partial<FakeData["audit"][number]> = {}) => ({
+    id: `aud_${n}`,
+    at: `2026-01-01T10:00:${String(60 - n).padStart(2, "0")}Z`,
+    actor_type: "user",
+    actor_id: "usr_1",
+    actor_name: "Ada Rivera",
+    action: "workspace.create",
+    resource_type: "workspace",
+    resource_id: null,
+    outcome: "allowed" as const,
+    request_id: `req_${n}`,
+    detail: null,
+    ...change,
+  });
+  const trail = (count: number): FakeData["audit"] =>
+    Array.from({ length: count }, (_, i) => entry(i + 1));
+  const rows = () => screen.findAllByRole("row");
+
+  test("leads from the sidebar and lists the newest first, with who and what", async () => {
+    const { user } = open(BASE, {
+      ...seeded(),
+      audit: [
+        entry(1, { action: "runtime.revoke", resource_type: "runtime" }),
+        entry(2, {
+          actor_type: "runtime",
+          actor_id: "rtm_1",
+          actor_name: null,
+          action: "runtime.enrol",
+        }),
+        entry(3, { outcome: "denied", action: "deployment.promote", actor_name: "Bob Chen" }),
+      ],
+    });
+    await user.click(await screen.findByRole("link", { name: "Audit log" }));
+    expect(path()).toBe(AUDIT);
+    const table = await screen.findByRole("table", { name: "Audit log, newest first" });
+    const body = within(table).getAllByRole("row").slice(1);
+    expect(body.map((row) => row.textContent)).toEqual([
+      "2026-01-01 10:00:59Ada Rivera" + "runtime.revokeDetailsRequest req_1runtimeAllowed",
+      "2026-01-01 10:00:58Runtime rtm_1" + "runtime.enrolDetailsRequest req_2workspaceAllowed",
+      "2026-01-01 10:00:57Bob Chen" + "deployment.promoteDetailsRequest req_3workspaceRefused",
+    ]);
+  });
+
+  test("a refusal is not a failure, and each says so in words", async () => {
+    open(AUDIT, {
+      ...seeded(),
+      audit: [
+        entry(1, { outcome: "denied" }),
+        entry(2, { outcome: "failed" }),
+        entry(3, { outcome: "allowed" }),
+      ],
+    });
+    const table = within(await screen.findByRole("table"));
+    expect(table.getByText("Refused")).toBeTruthy();
+    expect(table.getByText("Failed")).toBeTruthy();
+    expect(table.getByText("Allowed")).toBeTruthy();
+  });
+
+  test("shows the detail of an entry on request, and never a request id that is not there", async () => {
+    const { user } = open(AUDIT, {
+      ...seeded(),
+      audit: [
+        entry(1, { detail: { permission: "deployment.promote", reason: "BeyondOwnAccess" } }),
+        entry(2, { request_id: null }),
+      ],
+    });
+    await rows();
+    // Only the entry with something to show has a disclosure.
+    expect(screen.getAllByText("Details")).toHaveLength(1);
+    await user.click(screen.getByText("Details"));
+    expect(screen.getByText(/BeyondOwnAccess/)).toBeTruthy();
+    expect(screen.getByText("Request req_1")).toBeTruthy();
+  });
+
+  test("pages back through older entries and stops at the end", async () => {
+    const { user, api } = open(AUDIT, { ...seeded(), audit: trail(120) });
+    await rows();
+    expect(screen.getAllByRole("row")).toHaveLength(51);
+    await user.click(await button("Show older entries"));
+    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(101));
+    await user.click(await button("Show older entries"));
+    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(121));
+    expect(screen.queryByRole("button", { name: "Show older entries" })).toBeNull();
+    const asked = api.calls.map((c) => c.path.split("?")[1]);
+    expect(asked).toContain("limit=50");
+    expect(asked).toContain("limit=50&before=aud_50");
+    expect(asked).toContain("limit=50&before=aud_100");
+    // Nothing was shown twice.
+    const ids = screen.getAllByText(/^Request req_/).length;
+    expect(ids).toBe(120);
+  });
+
+  test("narrows by action and outcome, and says when nothing matches", async () => {
+    const { user, api } = open(AUDIT, {
+      ...seeded(),
+      audit: [
+        entry(1, { action: "runtime.revoke" }),
+        entry(2, { action: "workspace.create", outcome: "denied" }),
+      ],
+    });
+    await rows();
+    await user.type(await input("Action starts with"), "runtime.");
+    await user.click(await button("Filter"));
+    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(2));
+    expect(screen.getByText("runtime.revoke", { exact: false })).toBeTruthy();
+    expect(api.calls.at(-1)?.path).toContain("action=runtime.");
+
+    await user.selectOptions(await input("Outcome"), "denied");
+    await user.click(await button("Filter"));
+    await screen.findByText("Nothing matches");
+    expect(api.calls.at(-1)?.path).toContain("action=runtime.&outcome=denied");
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  test("tells a person who may not read it", async () => {
+    const { api } = open(AUDIT, seeded());
+    api.failNext(
+      "GET",
+      "limit=50",
+      new ApiError(403, "PERMISSION_DENIED", "You may not do that.", [], "req_test"),
+    );
+    expect(await screen.findByText("You may not do that.")).toBeTruthy();
+  });
+});
+
+describe("settings", () => {
+  const SETTINGS = "/o/org_1/p/prj_1/e/env_1/settings";
+  const API = "/organizations/org_1";
+
+  test("leads from the sidebar and shows your id and how the organization is laid out", async () => {
+    const { user } = open(BASE);
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    expect(path()).toBe(SETTINGS);
+    const account = within(await screen.findByRole("region", { name: "Your account" }));
+    expect(account.getByText("Ada Rivera")).toBeTruthy();
+    expect(account.getByText("usr_1")).toBeTruthy();
+    const plant = within(await screen.findByRole("listitem", { name: "Plant North" }));
+    const project = within(plant.getByRole("region", { name: "Cooling loop" }));
+    expect(project.getByText("Staging")).toBeTruthy();
+    expect(project.getByText("staging")).toBeTruthy();
+    expect(project.getByText("production")).toBeTruthy();
+  });
+
+  test("adds a workspace", async () => {
+    const { user, writes } = open(SETTINGS);
+    await user.click(await button("Add a workspace"));
+    await user.type(await input("Workspace name"), " Plant South ");
+    await user.click(await button("Add"));
+    await screen.findByRole("listitem", { name: "Plant South" });
+    expect(writes()).toEqual([
+      { method: "POST", path: `${API}/workspaces`, body: { name: "Plant South" } },
+    ]);
+  });
+
+  test("adds a project to a workspace and an environment to a project", async () => {
+    const { user, writes } = open(SETTINGS);
+    await user.click(await button("Add a project to Plant North"));
+    await user.type(await input("Project name"), "Heating");
+    await user.click(await button("Add"));
+    await screen.findByRole("region", { name: "Heating" });
+
+    await user.click(await button("Add an environment to Heating"));
+    await user.type(await input("Environment name"), "Lab");
+    await user.selectOptions(await input("Kind"), "development");
+    await user.click(await button("Add"));
+    const heating = within(await screen.findByRole("region", { name: "Heating" }));
+    await heating.findByText("Lab");
+    expect(writes().map((w) => [w.path, w.body])).toEqual([
+      [`${API}/workspaces/wsp_1/projects`, { name: "Heating" }],
+      [`${API}/projects/prj_2/environments`, { name: "Lab", kind: "development" }],
+    ]);
+  });
+
+  test("a new environment shows in the switcher at once", async () => {
+    const { user } = open(SETTINGS);
+    const switcher = await screen.findByLabelText("Environment", { selector: "select" });
+    expect(within(switcher).queryByRole("option", { name: "Lab" })).toBeNull();
+    await user.click(await button("Add an environment to Cooling loop"));
+    await user.type(await input("Environment name"), "Lab");
+    await user.click(await button("Add"));
+    await waitFor(() =>
+      expect(
+        within(screen.getByLabelText("Environment", { selector: "select" })).getByRole("option", {
+          name: "Lab",
+        }),
+      ).toBeTruthy(),
+    );
+  });
+
+  test("an empty name is not sent, and a refusal stays on the form", async () => {
+    const { user, writes, api } = open(SETTINGS);
+    await user.click(await button("Add a workspace"));
+    expect(((await button("Add")) as HTMLButtonElement).disabled).toBe(true);
+    api.failNext(
+      "POST",
+      "/workspaces",
+      new ApiError(409, "CONFLICT", "That name is already used.", [], "req_test"),
+    );
+    await user.type(await input("Workspace name"), "Plant North");
+    await user.click(await button("Add"));
+    expect(await screen.findByText("That name is already used.")).toBeTruthy();
+    expect(writes()).toHaveLength(1);
+    await user.click(await button("Cancel"));
+    expect(screen.queryByLabelText("Workspace name")).toBeNull();
+  });
+});
+
+describe("dashboard", () => {
+  const DASH = "/o/org_1/p/prj_1/e/env_1/dashboard";
+  const now = () => new Date().toISOString();
+  const workflow = {
+    id: "wfl_1",
+    project_id: "prj_1",
+    project: "prj_1",
+    name: "Too hot",
+    description: "",
+    definition: { start: "only", nodes: { only: { type: "map", output: {} } } },
+  } as FakeData["workflows"][number];
+  const run = (n: number, status: "succeeded" | "failed" | "running", error = false) =>
+    ({
+      id: `exe_${n}`,
+      environment: "env_1",
+      environment_id: "env_1",
+      workflow_id: "wfl_1",
+      version: null,
+      status,
+      input: {},
+      idempotency_key: null,
+      error: error
+        ? { class: "authorization", message: "the connection does not allow writes" }
+        : null,
+      started_at: "2026-01-01T00:00:00Z",
+      finished_at: null,
+      steps: [],
+    }) as FakeData["executions"][number];
+  const runtime = (id: string, change: Partial<FakeData["runtimes"][number]> = {}) => ({
+    id,
+    environment_id: "env_1",
+    name: `Runtime ${id}`,
+    poll_seconds: 30,
+    status: "active" as const,
+    enrolled_at: now(),
+    last_seen_at: now(),
+    bundle_sequence: 1,
+    buffered: 0,
+    dropped: 0,
+    created_at: now(),
+    ...change,
+  });
+  const section = async (name: string) => within(await screen.findByRole("region", { name }));
+
+  test("is where a returning person lands, and a quiet environment says so", async () => {
+    const { user } = open("/");
+    await waitFor(() => expect(path()).toBe(DASH));
+    const attention = await section("Needs attention");
+    expect(attention.getByText("Nothing needs you in Staging right now.")).toBeTruthy();
+    expect(
+      (await section("Latest runs")).getByText("Nothing has run in Staging yet."),
+    ).toBeTruthy();
+    const tiles = within(await screen.findByRole("list", { name: "Summary" }));
+    expect(
+      tiles.getByRole("link", { name: /Runtimes online: 0 of 0, none enrolled yet/ }),
+    ).toBeTruthy();
+    expect(tiles.getByRole("link", { name: /Connections: 0,/ })).toBeTruthy();
+    await user.click(tiles.getByRole("link", { name: /Connections/ }));
+    expect(path()).toBe(BASE);
+  });
+
+  test("counts what there is and links each count to its screen", async () => {
+    const data: Partial<FakeData> = {
+      ...seeded(),
+      workflows: [workflow],
+      connections: [{ ...stored }],
+      assets: [{ id: "ast_1", environment_id: "env_1", name: "Chiller", description: "" }],
+      dataPoints: [
+        {
+          id: "dpt_1",
+          environment_id: "env_1",
+          asset_id: "ast_1",
+          connection_id: "conn_1",
+          name: "T",
+          unit: "",
+          operation: "x",
+          input: {},
+          value_path: "",
+        },
+        {
+          id: "dpt_2",
+          environment_id: "env_1",
+          asset_id: "ast_1",
+          connection_id: "conn_1",
+          name: "U",
+          unit: "",
+          operation: "x",
+          input: {},
+          value_path: "",
+        },
+      ],
+      runtimes: [runtime("rtm_1"), runtime("rtm_2", { last_seen_at: "2026-01-01T00:00:00Z" })],
+      executions: [run(1, "succeeded"), run(2, "succeeded"), run(3, "running")],
+    };
+    const { user } = open(DASH, data);
+    const tiles = within(await screen.findByRole("list", { name: "Summary" }));
+    expect(tiles.getByRole("link", { name: /Connections: 1,/ })).toBeTruthy();
+    expect(tiles.getByRole("link", { name: /Devices: 1, 2 data points/ })).toBeTruthy();
+    expect(tiles.getByRole("link", { name: /Runtimes online: 1 of 2/ })).toBeTruthy();
+    expect(
+      tiles.getByRole("link", { name: /Recent runs: 2 succeeded, 0 failed, 1 running/ }),
+    ).toBeTruthy();
+    expect(tiles.getByRole("link", { name: /Live workflows: 0, of 1 designed/ })).toBeTruthy();
+    await user.click(tiles.getByRole("link", { name: /Runtimes online/ }));
+    expect(path()).toBe("/o/org_1/p/prj_1/e/env_1/runtimes");
+  });
+
+  test("lists what needs a person, worst first, each with a way in", async () => {
+    const data: Partial<FakeData> = {
+      ...seeded(),
+      workflows: [workflow],
+      runtimes: [
+        runtime("rtm_1", {
+          name: "Boiler room",
+          last_seen_at: "2026-01-01T00:00:00Z",
+          buffered: 12,
+        }),
+        runtime("rtm_2", { name: "Gate", dropped: 40 }),
+      ],
+      executions: [run(1, "failed", true), run(2, "succeeded")],
+      deployments: [
+        {
+          id: "dep_1",
+          environment_id: "env_1",
+          workflow_id: "wfl_1",
+          version: 3,
+          status: "pending_approval",
+          requested_by: "usr_2",
+          decided_by: null,
+          note: null,
+          rollback_of: null,
+          requested_at: "2026-01-01T00:00:00Z",
+          decided_at: null,
+        },
+      ],
+      deliveries: [
+        {
+          id: "dlv_1",
+          environment: "env_1",
+          connection_id: "conn_1",
+          execution_id: null,
+          node: null,
+          kind: "test",
+          text: "hello",
+          state: "failed",
+          attempt: 1,
+          message_id: null,
+          error: { class: "authorization", message: "the provider refused it" },
+          created_at: now(),
+          updated_at: now(),
+        },
+      ],
+    };
+    const { user } = open(DASH, data);
+    const list = await section("Needs attention");
+    const items = list.getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual([
+      "Problem Too hot failed · the connection does not allow writesLook into it",
+      "Problem Boiler room is offline · 12 readings wait on the device until it is back.Look into it",
+      "Problem Gate dropped readings · 40 readings were let go because its buffer was full.Look into it",
+      "Problem A message was not sent · the provider refused itLook into it",
+      "Waiting Version 3 of Too hot waits for approval · Someone other than the person who asked has to decide.Look into it",
+    ]);
+    await user.click(list.getByRole("link", { name: "Look into: Too hot failed" }));
+    expect(path()).toBe("/o/org_1/p/prj_1/e/env_1/runs/exe_1");
+  });
+
+  test("an old failure beyond the recent runs is not news", async () => {
+    const many = [
+      ...Array.from({ length: 20 }, (_, i) => run(i + 1, "succeeded")),
+      run(99, "failed", true),
+    ];
+    open(DASH, { ...seeded(), workflows: [workflow], executions: many });
+    expect(
+      await (
+        await section("Needs attention")
+      ).findByText("Nothing needs you in Staging right now."),
+    ).toBeTruthy();
+  });
+
+  test("shows the latest runs with their status and a way to each", async () => {
+    const { user } = open(DASH, {
+      ...seeded(),
+      workflows: [workflow],
+      executions: [run(1, "failed", true), run(2, "succeeded")],
+    });
+    const latest = await section("Latest runs");
+    const rows = latest.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[1]!).getByText("Succeeded")).toBeTruthy();
+    await user.click(within(rows[1]!).getByRole("link", { name: "Too hot" }));
+    expect(path()).toBe("/o/org_1/p/prj_1/e/env_1/runs/exe_2");
+  });
+
+  test("keeps the section when the environment changes", async () => {
+    const { user } = open(DASH);
+    await screen.findByRole("region", { name: "Needs attention" });
+    await user.selectOptions(await screen.findByLabelText("Environment"), "Production");
+    await waitFor(() => expect(path()).toBe("/o/org_1/p/prj_1/e/env_2/dashboard"));
+    expect(
+      await (
+        await section("Needs attention")
+      ).findByText("Nothing needs you in Production right now."),
+    ).toBeTruthy();
+  });
+
+  test("shows what failed to load", async () => {
+    const { api } = open(DASH);
+    api.failNext(
+      "GET",
+      "/runtimes",
+      new ApiError(500, "INTERNAL", "Something went wrong.", [], "req_test"),
+    );
+    expect(await screen.findByText("Something went wrong.")).toBeTruthy();
   });
 });

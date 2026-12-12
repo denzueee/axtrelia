@@ -2,8 +2,8 @@
 import { Navigate, useParams } from "react-router";
 
 import { ErrorNotice, Loading } from "../components/ui.tsx";
+import { dashboardPath } from "../lib/overview.ts";
 import {
-  connectionsPath,
   defaultEnvironment,
   loadEnvironments,
   loadOrganizations,
@@ -23,7 +23,7 @@ export function Enter() {
     const setup = `/welcome?organization=${organization}`;
     if (!chosen) return setup;
     const environment = defaultEnvironment(await loadEnvironments(api, organization, chosen.id));
-    return environment ? connectionsPath(organization, chosen.id, environment.id) : setup;
+    return environment ? dashboardPath(organization, chosen.id, environment.id) : setup;
   });
 
   if (load.error)

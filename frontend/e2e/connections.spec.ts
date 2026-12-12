@@ -597,6 +597,65 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     await expect(page.getByText("No connections in Staging yet")).toBeVisible();
   });
 
+  await test.step("the dashboard counts what there is and says what needs a person", async () => {
+    await page.getByRole("link", { name: "Dashboard" }).click();
+    await expect(page.getByRole("region", { name: "Needs attention" })).toBeVisible();
+    const tiles = page.getByRole("list", { name: "Summary" });
+    await expect(tiles.getByRole("link", { name: /^Connections: 0,/ })).toBeVisible();
+    await expect(tiles.getByRole("link", { name: /^Runtimes online: 0 of 0/ })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Latest runs" })).toBeVisible();
+    await accessible(page);
+    await tiles.getByRole("link", { name: /^Connections/ }).click();
+    await expect(page).toHaveURL(/\/connections$/);
+  });
+
+  await test.step("the audit log shows what was done, including what was refused", async () => {
+    await page.getByRole("link", { name: "Audit log" }).click();
+    const table = page.getByRole("table", { name: "Audit log, newest first" });
+    await expect(table.getByRole("row", { name: /runtime\.create/ })).toBeVisible();
+    await accessible(page);
+    // The approval of one's own deployment was refused earlier, and the refusal is kept.
+    await page.getByLabel("Outcome").selectOption("denied");
+    await page.getByRole("button", { name: "Filter" }).click();
+    await expect(table.getByRole("row", { name: /deployment\.approve.*Refused/ })).toBeVisible();
+    await expect(table.getByRole("row", { name: /Allowed/ })).toHaveCount(0);
+    await accessible(page);
+    await page.getByLabel("Outcome").selectOption("allowed");
+    await page.getByLabel("Action starts with").fill("runtime.");
+    await page.getByRole("button", { name: "Filter" }).click();
+    await expect(table.getByRole("row", { name: /runtime\.revoke/ })).toBeVisible();
+    await expect(table.getByRole("row", { name: /workspace\.create/ })).toHaveCount(0);
+  });
+
+  await test.step("members show their roles, and nobody can widen their own access", async () => {
+    await page.getByRole("link", { name: "Members" }).click();
+    const me = page.getByRole("listitem").filter({ hasText: "Organization owner" });
+    await expect(me.getByText(/Whole organization/)).toBeVisible();
+    await accessible(page);
+    await me.getByRole("button", { name: /^Give a role to/ }).click();
+    await me.getByRole("button", { name: "Give the role" }).click();
+    await expect(me.getByRole("alert")).toBeVisible();
+    await accessible(page);
+  });
+
+  await test.step("settings lay out the organization, and an environment is added", async () => {
+    await page.getByRole("link", { name: "Settings" }).click();
+    await expect(
+      page.getByRole("region", { name: "Your account" }).getByText(/^usr_/),
+    ).toBeVisible();
+    await accessible(page);
+    await page.getByRole("button", { name: /^Add an environment to/ }).click();
+    await page.getByLabel("Environment name").fill("Lab");
+    await page.getByLabel("Kind").selectOption("development");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.locator(".grant").getByText("Lab", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("combobox", { name: "Environment" }).getByRole("option", { name: "Lab" }),
+    ).toHaveCount(1);
+    await accessible(page);
+    await page.getByRole("link", { name: "Connections" }).click();
+  });
+
   await test.step("sign out closes the screens", async () => {
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page.getByRole("button", { name: "Continue to sign in" })).toBeVisible();
