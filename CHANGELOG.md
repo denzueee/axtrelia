@@ -18,6 +18,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - [Research note](docs/research/2026-12-13-edge-signing.md) on the signature algorithm and where the keys live.
 - API: `GET .../audit-events` (paged by a cursor, filtered by action prefix and outcome, `audit.view`) and `GET .../roles` (the default roles and what each holds, `organization.manage`).
 - Members, Audit log and Settings screens: who has which role and where, giving and removing a role, suspending; the trail with filters and older entries; the layout of the organization with forms to add workspaces, projects and environments, and the user id to give to an administrator. The frame's project and environment switchers update when something is added.
+- Dashboard screen, where a returning person lands (a first sign-in still starts at Connections): what needs a person (failed runs, offline runtimes, dropped readings, messages not sent, versions waiting for approval), six counts that link to their screens, and the latest runs.
 - Not in this release, on purpose: running workflows on a runtime, sending credentials to one, mTLS, certificate rotation, retention of readings.
 
 ### Changed

@@ -37,7 +37,7 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 
 | # | Screen | Route | Permission | API calls |
 |---|---|---|---|---|
-| 05 | [Dashboard](../design/exports/05-dashboard.png) | `/projects/{project}` | `device.view`, `connection.view` | planned: readings, alerts, runs; built: `GET {env}/connections` |
+| 05 | [Dashboard](../design/exports/05-dashboard.png) | `/projects/{project}` | `device.view`, `connection.view` | built from the lists the other screens use: connections, assets, data points, runtimes, runs, deployments, messages. "Needs attention" is worked out on the screen from them, not stored; alerts with acknowledge and resolve are not built |
 | 06 | [Devices](../design/exports/06-devices.png) | `/projects/{project}/devices` | `device.view`, `device.manage` to change, `device.command.read` to read | built: `GET {env}/assets`, `GET {env}/data-points`, `POST {env}/data-points/{point}/read`; planned: latest stored readings |
 | 07 | [Device](../design/exports/07-device.png) | `/projects/{project}/devices/{point}` | `device.view` | planned: reading history, register map |
 | 08 | [Alerts](../design/exports/08-alerts.png) | `/projects/{project}/alerts` | not decided, see below | `GET /alerts`, `POST /alerts/{id}/acknowledge`, `.../resolve` |
