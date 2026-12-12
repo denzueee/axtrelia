@@ -10,6 +10,7 @@ pub mod http;
 pub mod input;
 pub mod registry;
 pub mod runtime;
+pub mod runtime_api;
 pub mod v1;
 pub mod workflow_runner;
 

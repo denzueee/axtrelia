@@ -23,6 +23,7 @@ import { useServices } from "../services.ts";
 import { deploymentsPath } from "../lib/deployments.ts";
 import { devicesPath } from "../lib/devices.ts";
 import { notificationsPath } from "../lib/notifications.ts";
+import { runtimesPath } from "../lib/runtimes.ts";
 import { runsPath, workflowsPath } from "../lib/workflows.ts";
 import { ErrorNotice, Loading, Logo } from "./ui.tsx";
 
@@ -44,6 +45,7 @@ export function Shell() {
     workflows: workflowsPath,
     notifications: notificationsPath,
     runs: runsPath,
+    runtimes: runtimesPath,
     deployments: deploymentsPath,
   };
   const pathOfSection = (section && sections[section]) || connectionsPath;
@@ -122,6 +124,7 @@ export function Shell() {
         <p className="group">Operate</p>
         <NavLink to={deploymentsPath(org, project.id, environment.id)}>Deployments</NavLink>
         <NavLink to={devicesPath(org, project.id, environment.id)}>Devices</NavLink>
+        <NavLink to={runtimesPath(org, project.id, environment.id)}>Runtimes</NavLink>
         <NavLink to={runsPath(org, project.id, environment.id)}>Runs</NavLink>
         <div className="user">
           <span>{me.user.display_name ?? "Signed in"}</span>

@@ -11,7 +11,15 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - A run uses the live version of its workflow and records it. In production a workflow with no live deployment does not run (`409`); elsewhere it runs the draft.
 - Deployments screen: versions, the request that waits with Approve and Reject, the history, and rollback. Runs show the version they used.
 
+- Edge runtimes (migration `0008`; crates `edge-protocol`, `runtimes`, `edge-runtime`): a runtime is made in an environment and enrols with a one-time token (24 hours, kept only as a hash). It makes its own Ed25519 key on the device and the control plane keeps only the public half.
+- The `axtrelia-edge` program (`enrol`, `run`, `status`): fetches the signed bundle and runs it only if the signature, the target and the sequence check out, keeps the previous one, and re-checks the running one against the pinned key every round. It reads the data points through the connectors, keeps readings in SQLite (a cap drops the oldest and counts them), sends them in batches that can be repeated without storing anything twice, and says it is alive. It only calls out. Readings are named by asset and data point, a batch the control plane calls invalid is let go and counted instead of blocking the rest, `enrol` refuses a control address that is not `https://` (except this machine; `--allow-http` for a trusted network), and a bundle number never falls below what the runtime runs even if the control plane's clock was put back.
+- API: `GET`, `POST .../runtimes`, `.../revoke`, `.../readings` (`runtime.view`, `runtime.manage`) and the signed runtime API `/runtime/v1/{enrol,bundle,readings,heartbeat}`, where every failure to authenticate is the same `401`. `SIGNING_KEY_FILE` and `control-api signing-key` for the control plane's key.
+- Runtimes screen: add a runtime and see the enrolment command once, whether each one is online, what waits to be sent and what was dropped, its recent readings, and revoke.
+- [Research note](docs/research/2026-12-13-edge-signing.md) on the signature algorithm and where the keys live.
+- Not in this release, on purpose: running workflows on a runtime, sending credentials to one, mTLS, certificate rotation, retention of readings.
+
 ### Changed
+- `/runtime` is forwarded to the control API by the development server, next to `/api`.
 - Runs that a restart cut off are picked up together (up to eight at a time) instead of one after the other.
 
 ## [0.8.0] - 2026-12-12

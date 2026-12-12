@@ -12,6 +12,7 @@ import { Enter } from "./pages/Enter.tsx";
 import { Notifications } from "./pages/Notifications.tsx";
 import { PointForm } from "./pages/PointForm.tsx";
 import { RunDetail, Runs } from "./pages/Runs.tsx";
+import { Runtimes } from "./pages/Runtimes.tsx";
 import { Callback, SignIn } from "./pages/SignIn.tsx";
 import { Welcome } from "./pages/Welcome.tsx";
 import { WorkflowForm } from "./pages/WorkflowForm.tsx";
@@ -65,6 +66,7 @@ export function App() {
           <Route path="workflows/new" element={<WorkflowForm />} />
           <Route path="workflows/:workflow" element={<WorkflowForm />} />
           <Route path="deployments" element={<Deployments />} />
+          <Route path="runtimes" element={<Runtimes />} />
           <Route path="runs" element={<Runs />} />
           <Route path="runs/:execution" element={<RunDetail />} />
         </Route>

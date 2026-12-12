@@ -3,8 +3,12 @@
  * database and identity provider. Only the target system is a stand-in.
  */
 import { createServer as createSocketServer, type Server as SocketServer } from "node:net";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { networkInterfaces } from "node:os";
+import { mkdtempSync } from "node:fs";
+import { networkInterfaces, tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect, test } from "@playwright/test";
@@ -105,6 +109,14 @@ test.afterAll(async () => {
 });
 
 let screens = 0;
+
+const root = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
+/** The runtime program that runs next to a device, started from the command the screen shows. */
+let edge: ChildProcess | undefined;
+
+test.afterEach(() => {
+  edge?.kill();
+});
 
 /**
  * WCAG 2.2 A and AA, in the light and in the dark theme. With `SCREENSHOTS=1` each screen is also
@@ -459,6 +471,67 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
       page.getByText("This workflow is not deployed to this environment."),
     ).toBeVisible();
     await page.getByLabel("Environment").selectOption({ label: "Staging" });
+  });
+
+  await test.step("a runtime is enrolled with the command the screen shows, and its readings appear", async () => {
+    // The real program, built here, run the way the screen says to run it.
+    execFileSync("cargo", ["build", "--quiet", "-p", "edge-runtime"], { cwd: root });
+    const program = join(
+      root,
+      "target",
+      "debug",
+      `axtrelia-edge${process.platform === "win32" ? ".exe" : ""}`,
+    );
+    const home = mkdtempSync(join(tmpdir(), "axtrelia-edge-"));
+
+    await page.getByRole("link", { name: "Runtimes" }).click();
+    await expect(page.getByText("No runtimes in Staging yet")).toBeVisible();
+    await accessible(page);
+    await page.getByRole("button", { name: "Add the first runtime" }).click();
+    await page.getByLabel("Name").fill("Boiler room");
+    await page.getByLabel("Read every (seconds)").fill("5");
+    await accessible(page);
+    await page.getByRole("button", { name: "Add the runtime" }).click();
+
+    const command = (await page.getByLabel("Enrolment command").textContent()) ?? "";
+    const [, control, token] = /--control (\S+) --token (\S+)/.exec(command) ?? [];
+    expect(control, command).toBeTruthy();
+    expect(token).toMatch(/^axe1\./);
+    await accessible(page);
+    const card = page.getByRole("listitem", { name: "Boiler room" });
+    await expect(card.getByText("Waiting for enrolment")).toBeVisible();
+
+    // On the device. Only the device calls out; nothing here listens.
+    const env = { ...process.env, AXTRELIA_EDGE_DIR: home };
+    execFileSync(program, ["enrol", "--control", control!, "--token", token!], { env });
+    // The token is good once.
+    expect(() =>
+      execFileSync(program, ["enrol", "--control", control!, "--token", token!], {
+        env: { ...process.env, AXTRELIA_EDGE_DIR: mkdtempSync(join(tmpdir(), "axtrelia-edge-")) },
+        stdio: "pipe",
+      }),
+    ).toThrow();
+    edge = spawn(program, ["run"], { env, stdio: "ignore" });
+
+    await page.getByRole("button", { name: "I have enrolled it" }).click();
+    await expect(page.getByText(token!)).toHaveCount(0);
+    await expect(async () => {
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(card.getByText("Online")).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+
+    await card.getByRole("button", { name: "Recent readings" }).click();
+    const readings = card.getByRole("table", { name: "Recent readings from Boiler room" });
+    await expect(readings.getByRole("row", { name: /Outlet temperature 42/ })).toBeVisible();
+    await expect(card.getByText("Waiting to be sent")).toBeVisible();
+    await accessible(page);
+
+    // Revoked, it is not heard again.
+    await card.getByRole("button", { name: "Revoke", exact: true }).click();
+    await card.getByRole("button", { name: "Revoke it" }).click();
+    await expect(card.getByText("Revoked")).toBeVisible();
+    edge.kill();
+    await page.getByRole("link", { name: "Devices" }).click();
   });
 
   await test.step("a refused input is shown, and nothing is stored", async () => {

@@ -12,12 +12,15 @@ async fn main() -> ExitCode {
     if command.as_deref() == Some("keygen") {
         return keygen();
     }
+    if command.as_deref() == Some("signing-key") {
+        return signing_key();
+    }
     tracing_subscriber::fmt().with_target(false).init();
     let result = match command.as_deref() {
         Some("migrate") => migrate().await,
         None | Some("serve") => serve().await,
         Some(other) => Err(format!(
-            "unknown command `{other}`; use `serve`, `migrate` or `keygen <id>`"
+            "unknown command `{other}`; use `serve`, `migrate`, `keygen <id>` or `signing-key`"
         )),
     };
     match result {
@@ -42,6 +45,21 @@ fn keygen() -> ExitCode {
         }
         Err(message) => {
             eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Prints a new key for signing bundles, as one line for the key file. Only the key goes to
+/// standard output.
+fn signing_key() -> ExitCode {
+    match edge_protocol::generate_key() {
+        Ok(key) => {
+            println!("{}", edge_protocol::encode_key(&key.to_bytes()));
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
             ExitCode::FAILURE
         }
     }
@@ -76,6 +94,22 @@ async fn serve() -> Result<(), String> {
             .map_err(|e| format!("SECRET_KEY_FILE could not be read: {}", e.kind()))?,
     );
     let keyring = secrets::Keyring::parse(&keys).map_err(|e| format!("SECRET_KEY_FILE: {e}"))?;
+    let signing_key = match &cfg.signing_key_file {
+        Some(path) => {
+            let text = zeroize::Zeroizing::new(
+                std::fs::read_to_string(path)
+                    .map_err(|e| format!("SIGNING_KEY_FILE could not be read: {}", e.kind()))?,
+            );
+            Some(
+                edge_protocol::decode_signing_key(&text)
+                    .map_err(|e| format!("SIGNING_KEY_FILE: {e}"))?,
+            )
+        }
+        None => {
+            tracing::warn!("SIGNING_KEY_FILE is not set: edge runtimes cannot be given a bundle");
+            None
+        }
+    };
     let connectors = registry::connectors_with(cfg.telegram_api_addr)
         .map_err(|e| format!("connector registry: {e}"))?;
     let listener = tokio::net::TcpListener::bind(cfg.bind_addr)
@@ -86,6 +120,10 @@ async fn serve() -> Result<(), String> {
         .with_connectors(connectors)
         .with_keyring(keyring)
         .with_private_egress(cfg.allow_private_egress);
+    let state = match signing_key {
+        Some(key) => state.with_signing_key(key),
+        None => state,
+    };
     // Runs that a restart or a crash cut off go on where they stopped.
     let _recovery = state.spawn_recovery(std::time::Duration::from_secs(15));
     axum::serve(listener, router(state))

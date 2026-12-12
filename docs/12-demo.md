@@ -44,6 +44,16 @@ The same path runs without anyone watching in two places, and a change that brea
 9. **Look back.** Runs shows both runs; open one to see each step's input and output. Notifications shows the message with a link to the run that sent it.
 10. **Another organization.** Create a second organization from the start page. Its Staging has no connections, devices, runs or messages, and the ids of the first organization answer `404` there. `api_slice.rs` checks this with two separate users.
 
+## An edge runtime (optional)
+
+The same device can be read by a runtime that sits next to it and sends the readings in.
+
+1. Make a signing key once, and start the service with it: `cargo run -p control-api -- signing-key > signing.key`, then set `SIGNING_KEY_FILE=signing.key`. Without it, enrolment answers `503`.
+2. Open Runtimes, Add a runtime `Boiler room`. The screen shows a command: copy it. It works once.
+3. On the device (here, another terminal): `cargo run -p edge-runtime --bin axtrelia-edge -- enrol --control http://127.0.0.1:20081 --token <token>`, then `... -- run`. Keep `AXTRELIA_EDGE_DIR` set to the same folder for both so the key and the buffer are found again.
+4. In a few seconds the card says Online. Recent readings shows `Supply temperature 24.5`.
+5. Stop the service, wait for two rounds, start it again: the readings made meanwhile arrive, none twice. `axtrelia-edge status` shows what waits.
+
 ## What to say about it
 
 - Devices are only read. The workflow cannot write to the PLC, whatever it says.

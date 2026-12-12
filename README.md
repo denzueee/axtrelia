@@ -17,9 +17,9 @@ Universal system integration and orchestration platform: connect industrial devi
 | Path | Content |
 |---|---|
 | `docs/` | Design documents: requirements, architecture, decisions, contracts. Start at [docs/README.md](docs/README.md) |
-| `backend/` | Rust workspace: `shared-kernel`, `auth` (OIDC token verification), `authz`, `connector-sdk` (plugin contract and conformance suite), `net-guard` (outbound address policy and HTTP client), `connectors/rest`, `connectors/modbus-tcp` (read-only), `connectors/telegram` and `connectors/discord` (notification providers), `modbus-sim` (a Modbus device in memory for tests and the demonstration), `secrets` (envelope encryption), `connections` (configured connections and their credentials), `devices` (assets and data points), `workflows` (definitions, the canonical event, and durable runs), `notifications` (the record of messages sent), `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
+| `backend/` | Rust workspace: `shared-kernel`, `auth` (OIDC token verification), `authz`, `connector-sdk` (plugin contract and conformance suite), `net-guard` (outbound address policy and HTTP client), `connectors/rest`, `connectors/modbus-tcp` (read-only), `connectors/telegram` and `connectors/discord` (notification providers), `modbus-sim` (a Modbus device in memory for tests and the demonstration), `secrets` (envelope encryption), `connections` (configured connections and their credentials), `devices` (assets and data points), `workflows` (definitions, the canonical event, and durable runs), `notifications` (the record of messages sent), `edge-protocol` (the signed messages between the control plane and a runtime), `runtimes` (runtimes, bundles and readings in PostgreSQL), `edge-runtime` (the `axtrelia-edge` program that runs next to the devices), `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
 | `compose.yaml`, `infra/` | Local PostgreSQL and its role setup for development |
-| `frontend/` | The web app (React, TypeScript): sign-in, onboarding, connections, devices, workflows, runs, deployments, notifications and a workflow designer so far |
+| `frontend/` | The web app (React, TypeScript): sign-in, onboarding, connections, devices, workflows, runs, deployments, notifications, runtimes and a workflow designer so far |
 | `design/` | Design tokens and the mockup of the web app; see [docs/11-ui-screens.md](docs/11-ui-screens.md) |
 
 ## Development
@@ -46,6 +46,8 @@ curl -fsS -o jwks.json "$AUTH_ISSUER/protocol/openid-connect/certs"
 export SECRET_KEY_FILE=./secrets.key   # master keys for stored credentials
 [ -s secrets.key ] || (umask 077 && cargo run -q -p control-api -- keygen dev-1 > secrets.key)
 export ALLOW_PRIVATE_EGRESS=true       # lets connectors reach targets on your own network
+export SIGNING_KEY_FILE=./signing.key  # signs the bundles edge runtimes run; optional until you add a runtime
+[ -s signing.key ] || (umask 077 && cargo run -q -p control-api -- signing-key > signing.key)
 # export TELEGRAM_API_ADDR=127.0.0.1:20090   # optional: a Bot API server on a private address, for a self-hosted one or a test
 cargo run -p control-api -- migrate
 cargo run -p control-api
@@ -74,7 +76,7 @@ pnpm install
 pnpm dev        # http://127.0.0.1:20081, sign in as ada / ada-dev-only
 ```
 
-The development server forwards `/api` to `http://127.0.0.1:20080`; set `API_URL` for another address. Settings of an installation are in `frontend/public/config.json`, and [docs/11-ui-screens.md](docs/11-ui-screens.md) says how to serve the built files.
+The development server forwards `/api` and `/runtime` to `http://127.0.0.1:20080`; set `API_URL` for another address. Settings of an installation are in `frontend/public/config.json`, and [docs/11-ui-screens.md](docs/11-ui-screens.md) says how to serve the built files.
 
 ```sh
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
@@ -83,6 +85,18 @@ pnpm e2e        # browser against the real service; needs `docker compose --prof
 ```
 
 `pnpm e2e` starts the service and the built app itself, so stop your own copies first. It leaves its test organizations in the development database.
+
+### Edge runtimes
+
+A runtime sits next to your devices and sends readings to the service, and keeps them safe while the network is down. Add one in the app (Operate, Runtimes): the screen shows a command, once. On the device:
+
+```sh
+export AXTRELIA_EDGE_DIR=/var/lib/axtrelia-edge     # the runtime's key, bundles and buffer
+cargo run -p edge-runtime --bin axtrelia-edge -- enrol --control https://your-axtrelia.example --token axe1....
+cargo run -p edge-runtime --bin axtrelia-edge -- run
+```
+
+The device only calls out; nothing needs to reach it. The address must serve `/runtime/` as well as `/api/`. The runtime makes its own key and keeps it in `identity.key`, which only its owner should be able to read. It runs only a bundle that the service signed for it, and does not yet run workflows or use connections that need credentials; [the note](docs/research/2026-12-13-edge-signing.md) lists what is left out.
 
 ### Stored credentials and connector reach
 

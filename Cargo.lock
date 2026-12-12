@@ -608,11 +608,13 @@ dependencies = [
  "connector-sdk",
  "connector-telegram",
  "devices",
+ "edge-protocol",
  "http-body-util",
  "jsonwebtoken",
  "modbus-sim",
  "notifications",
  "reqwest",
+ "runtimes",
  "secrets",
  "serde",
  "serde_json",
@@ -943,6 +945,45 @@ dependencies = [
  "sha2",
  "signature",
  "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "edge-protocol"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "edge-runtime"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "connector-modbus-tcp",
+ "connector-rest",
+ "connector-sdk",
+ "control-api",
+ "edge-protocol",
+ "modbus-sim",
+ "reqwest",
+ "secrets",
+ "serde",
+ "serde_json",
+ "shared-kernel",
+ "sqlx",
+ "test-support",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
  "zeroize",
 ]
 
@@ -2029,6 +2070,7 @@ version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
 dependencies = [
+ "cc",
  "pkg-config",
  "vcpkg",
 ]
@@ -2866,6 +2908,26 @@ dependencies = [
  "signature",
  "spki",
  "zeroize",
+]
+
+[[package]]
+name = "runtimes"
+version = "0.1.0"
+dependencies = [
+ "audit",
+ "authz",
+ "edge-protocol",
+ "serde_json",
+ "shared-infra",
+ "shared-kernel",
+ "sqlx",
+ "tenancy",
+ "test-support",
+ "thiserror",
+ "time",
+ "tokio",
+ "uuid",
+ "workflows",
 ]
 
 [[package]]

@@ -15,6 +15,9 @@ pub struct ServeConfig {
     pub auth_jwks_file: String,
     /// Path of the master keys that encrypt stored credentials.
     pub secret_key_file: String,
+    /// Path of the key that signs bundles for edge runtimes. Optional: without it runtimes
+    /// can be made but not given a bundle.
+    pub signing_key_file: Option<String>,
     /// Whether connectors may reach private networks. Off unless switched on.
     pub allow_private_egress: bool,
     /// A Bot API server at a private address, for a self-hosted one or a test. Only with
@@ -55,6 +58,7 @@ impl ServeConfig {
         let auth_audience = non_empty(&get, "AUTH_AUDIENCE", &mut problems);
         let auth_jwks_file = non_empty(&get, "AUTH_JWKS_FILE", &mut problems);
         let secret_key_file = non_empty(&get, "SECRET_KEY_FILE", &mut problems);
+        let signing_key_file = get("SIGNING_KEY_FILE").filter(|v| !v.is_empty());
         let allow_private_egress = match get("ALLOW_PRIVATE_EGRESS").as_deref() {
             None | Some("" | "false") => false,
             Some("true") => true,
@@ -113,6 +117,7 @@ impl ServeConfig {
                 auth_audience,
                 auth_jwks_file,
                 secret_key_file,
+                signing_key_file,
                 allow_private_egress,
                 telegram_api_addr,
             }),

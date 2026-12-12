@@ -20,7 +20,7 @@ The mockup draws the product as it is meant to be, which is more than the backen
 
 ## Screens
 
-The menu has four groups: Monitor (Dashboard, Devices, Alerts), Build (Workflows, Connections, Notifications), Operate (Runs, Deployments) and Govern (Members, Audit log, Settings).
+The menu has four groups: Monitor (Dashboard, Devices, Alerts), Build (Workflows, Connections, Notifications), Operate (Deployments, Devices, Runtimes, Runs) and Govern (Members, Audit log, Settings).
 
 Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/{env}`.
 
@@ -59,6 +59,8 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 | 11 | [Runs](../design/exports/11-runs.png) | `/projects/{project}/runs` | `workflow.view` | built: `GET {env}/executions`; refreshes while a run is going |
 | 12 | [Run](../design/exports/12-run.png) | `/projects/{project}/runs/{run}` | `workflow.view` | built: `GET {env}/executions/{run}`: every step with its input, output and error |
 | 13 | [Deployments](../design/exports/13-deployments.png) | `/projects/{project}/deployments` | `deployment.create`, `deployment.promote` to request production, `workflow.approve`, `deployment.rollback` | built: `GET`, `POST {project}/workflows/{workflow}/versions`, `GET`, `POST {env}/deployments`, `.../approve`, `.../reject`, `.../rollback`. One card per workflow with its versions, the request that waits, and the history; the Runs screens show which version a run used |
+
+| 20 | Runtimes | `/projects/{project}/runtimes` | `runtime.view`; `runtime.manage` to add and revoke | built: `GET`, `POST {env}/runtimes` (the token and the command to run on the device show once, then are gone), `POST {env}/runtimes/{runtime}/revoke`, `GET {env}/runtimes/{runtime}/readings`. One card per runtime with Online, Offline, Waiting for enrolment or Revoked, when it was last heard, the bundle it runs, what waits to be sent and what was dropped; the list refreshes every 15 seconds. Not in the exported mockups |
 
 ### Govern
 

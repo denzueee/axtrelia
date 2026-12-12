@@ -95,7 +95,22 @@ Scaling triggers `[assume]`, to be replaced with measurements: add control-plane
 | Certificates | rotation before expiry; expiry raises an alert |
 | Resource limits | per-connector concurrency and memory caps |
 
-`[poc]` Signature scheme and key custody. Pick the signature algorithm after reading what the chosen KMS or signing library supports; do not assume Ed25519 support.
+### Built in M9 (v1)
+
+Decisions and their limits are in the [note](research/2026-12-13-edge-signing.md). Compared with the table above:
+
+| Topic | Built |
+|---|---|
+| Identity | per-runtime Ed25519 key pair made on the device; a one-time token, valid 24 hours, trades for the control plane's public key, which the runtime pins. Only the public half is stored |
+| Transport | outbound HTTPS requests, each signed with the runtime's key (method, path, timestamp, body hash); no inbound port. Not mTLS yet |
+| Config | a bundle (workflows, connections without credentials, data points) signed by the control plane. The runtime checks signature, target and sequence before it activates one, keeps the previous, and re-checks the one that runs against the pinned key each round, so a changed database file is not run |
+| Secrets | not delivered. A connection with credentials is reported as unusable on the runtime |
+| Offline | keeps reading with the bundle that runs; readings wait in SQLite up to a cap, then the oldest are dropped and counted, and the count reaches the control plane. There are no remote commands yet, so none to refuse |
+| Sync | each reading has a key made on the device; a batch is removed from the buffer only after the answer, and a second send of it stores nothing twice |
+| Certificates | none |
+| Resource limits | one connection per round and a 15 second deadline; no per-connector caps yet |
+
+`runtime-core` and `runtime-bin` in the layout above did not appear as such: the program is `edge-runtime` (library and `axtrelia-edge`), the wire types are `edge-protocol`, and the control plane's persistence is `runtimes`.
 
 ## Data
 

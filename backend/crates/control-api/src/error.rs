@@ -96,6 +96,23 @@ impl From<connections::ConnectionError> for ApiError {
     }
 }
 
+impl From<runtimes::RuntimeError> for ApiError {
+    fn from(error: runtimes::RuntimeError) -> Self {
+        use runtimes::RuntimeError;
+        Self(match error {
+            RuntimeError::NotFound => AppError::NotFound,
+            RuntimeError::Conflict => AppError::Conflict("the name is already used".into()),
+            // One answer for a wrong, used or expired token and for a revoked runtime.
+            RuntimeError::Refused => AppError::PermissionDenied,
+            RuntimeError::BadKey => AppError::Validation(vec![shared_kernel::ErrorDetail {
+                field: Some("public_key".into()),
+                issue: "not_a_valid_key".into(),
+            }]),
+            RuntimeError::Database(e) => database_error(e),
+        })
+    }
+}
+
 impl From<devices::DeviceError> for ApiError {
     fn from(error: devices::DeviceError) -> Self {
         use devices::DeviceError;

@@ -9,6 +9,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use connector_sdk::Connector;
+use edge_protocol::SigningKey;
 use secrets::Keyring;
 use serde_json::json;
 use shared_kernel::{AppError, prefixed_id};
@@ -25,6 +26,9 @@ pub struct AppState {
     pub connectors: Arc<[Arc<dyn Connector>]>,
     /// Encrypts stored credentials. Without it, connections with credentials are unavailable.
     pub keyring: Option<Arc<Keyring>>,
+    /// Signs the bundles sent to edge runtimes. Without it, runtimes can be made but cannot be
+    /// given a bundle.
+    pub signing_key: Option<Arc<SigningKey>>,
     /// Whether connectors that ask for it may reach private networks. The operator decides;
     /// there is no per-organization policy yet.
     pub private_egress: bool,
@@ -41,6 +45,7 @@ impl AppState {
             authenticator,
             connectors: Arc::new([]),
             keyring: None,
+            signing_key: None,
             private_egress: false,
             ready_timeout: Duration::from_secs(2),
             workflow_policy: workflows::Policy::default(),
@@ -94,6 +99,11 @@ impl AppState {
         self
     }
 
+    pub fn with_signing_key(mut self, key: SigningKey) -> Self {
+        self.signing_key = Some(Arc::new(key));
+        self
+    }
+
     pub fn with_private_egress(mut self, allowed: bool) -> Self {
         self.private_egress = allowed;
         self
@@ -115,6 +125,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .nest("/api/v1", crate::v1::routes(state.clone()))
+        .nest("/runtime/v1", crate::runtime_api::routes())
         .fallback(not_found)
         .layer(middleware::from_fn(request_id))
         .with_state(state)

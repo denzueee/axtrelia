@@ -39,6 +39,7 @@ struct Targets {
     channel: String,
     asset: String,
     point: String,
+    runtime: String,
     workflow: String,
     execution: String,
     /// Deployments in production, which the owner did not ask for and so may decide:
@@ -118,6 +119,13 @@ impl Targets {
                     "name": "Target", "asset_id": asset, "connection_id": connection,
                     "operation": "get", "input": { "path": "/status" },
                 }),
+            )
+            .await;
+        let runtime = api
+            .create(
+                "owner",
+                &format!("{in_environment}/runtimes"),
+                json!({ "name": "Target" }),
             )
             .await;
         let workflow = api
@@ -206,6 +214,7 @@ impl Targets {
             channel,
             asset,
             point,
+            runtime,
             workflow,
             execution,
             member: member.public(),
@@ -240,6 +249,7 @@ impl Targets {
             .replace("{connection}", &self.connection)
             .replace("{asset}", &self.asset)
             .replace("{point}", &self.point)
+            .replace("{runtime}", &self.runtime)
             .replace("{workflow}", &self.workflow)
             .replace("{execution}", &self.execution)
             .replace("{member}", &self.member)
@@ -308,7 +318,7 @@ async fn every_declared_endpoint_enforces_its_declaration() {
 
     let endpoints = endpoints();
     let viewer = authz::roles::find("viewer").unwrap();
-    assert!(endpoints.len() >= 46, "endpoint table is missing entries");
+    assert!(endpoints.len() >= 50, "endpoint table is missing entries");
     for endpoint in &endpoints {
         let path = targets.fill(endpoint.path, &owner);
         let label = format!("{:?} {}", endpoint.verb, endpoint.path);

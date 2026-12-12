@@ -21,6 +21,8 @@ connector-modbus-tcp = { version = "0.1.0", path = "../connectors/modbus-tcp" }
 connector-rest = { version = "0.1.0", path = "../connectors/rest" }
 connector-telegram = { version = "0.1.0", path = "../connectors/telegram" }
 connector-sdk = { version = "0.1.0", path = "../connector-sdk" }
+edge-protocol = { version = "0.1.0", path = "../edge-protocol" }
+runtimes = { version = "0.1.0", path = "../runtimes" }
 axum = "0.8.9"
 secrets = { version = "0.1.0", path = "../secrets" }
 serde = { version = "1.0.230", features = ["derive"] }

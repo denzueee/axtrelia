@@ -11,7 +11,8 @@ const server = {
   host: "127.0.0.1",
   port: 20081,
   strictPort: true,
-  proxy: { "/api": api },
+  // `/runtime` is what edge runtimes call; they reach this installation at the same address.
+  proxy: { "/api": api, "/runtime": api },
 };
 
 export default defineConfig({

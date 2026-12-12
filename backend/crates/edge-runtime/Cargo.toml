@@ -1,0 +1,42 @@
+[package]
+name = "edge-runtime"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "edge_runtime"
+
+[[bin]]
+name = "axtrelia-edge"
+path = "src/main.rs"
+
+[dependencies]
+connector-modbus-tcp = { version = "0.1.0", path = "../connectors/modbus-tcp" }
+connector-rest = { version = "0.1.0", path = "../connectors/rest" }
+connector-sdk = { version = "0.1.0", path = "../connector-sdk" }
+edge-protocol = { version = "0.1.0", path = "../edge-protocol" }
+# No default features, like the connectors: the system proxy would choose where a request goes.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "json"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+shared-kernel = { version = "0.1.0", path = "../shared-kernel" }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite"] }
+thiserror = "2.0.21"
+time = { version = "0.3.55", features = ["formatting"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "signal", "time"] }
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+zeroize = "1"
+
+[dev-dependencies]
+axum = "0.8.9"
+control-api = { version = "0.1.0", path = "../control-api" }
+modbus-sim = { version = "0.1.0", path = "../modbus-sim" }
+secrets = { version = "0.1.0", path = "../secrets" }
+test-support = { version = "0.1.0", path = "../test-support" }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "time", "net"] }
