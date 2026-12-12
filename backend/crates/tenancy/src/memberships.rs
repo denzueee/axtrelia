@@ -1,6 +1,6 @@
 use audit::{AuditEvent, Outcome};
 use authz::GrantScope;
-use shared_kernel::{MembershipId, OrganizationId, UserId};
+use shared_kernel::{MembershipId, OrganizationId, RoleBindingId, UserId};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -14,14 +14,14 @@ pub enum MembershipStatus {
 }
 
 impl MembershipStatus {
-    fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             MembershipStatus::Active => "active",
             MembershipStatus::Suspended => "suspended",
         }
     }
 
-    fn parse(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "active" => Some(Self::Active),
             "suspended" => Some(Self::Suspended),
@@ -196,7 +196,7 @@ pub async fn bind_role(
     organization: OrganizationId,
     binding: RoleBinding<'_>,
     actor: Actor<'_>,
-) -> Result<(), TenancyError> {
+) -> Result<RoleBindingId, TenancyError> {
     if authz::roles::find(binding.role_name).is_none()
         || !scope_exists(&mut *conn, organization, binding.scope).await?
     {
@@ -233,7 +233,8 @@ pub async fn bind_role(
             "scope_id": scope_id,
         }),
     )
-    .await
+    .await?;
+    Ok(RoleBindingId(id))
 }
 
 #[cfg(test)]
