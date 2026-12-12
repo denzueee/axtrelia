@@ -5,8 +5,14 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- Connection endpoints: list, create, read, change, delete, and tests of saved and unsaved settings. Credentials are never returned; storing them needs `secret.manage`.
+- `control-api keygen <id>` prints a master key line for the key file.
+- `ALLOW_PRIVATE_EGRESS`, off by default, lets connectors reach private networks.
 - Migration `0003` and the `connections` crate: connections per environment with encrypted, versioned credentials. New settings require the credentials again.
 - `secrets` crate: envelope encryption for stored credentials, bound to where each value belongs, with a key file that supports rotation.
+
+### Changed
+- The service now requires `SECRET_KEY_FILE`.
 
 ## [0.3.0] - 2026-12-12
 

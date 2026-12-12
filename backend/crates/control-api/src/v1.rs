@@ -1,10 +1,14 @@
 //! Version 1 of the public API. Every route is declared in [`api`] together with the access
 //! it requires.
 
+mod connections;
 mod members;
 
 use authz::EnvironmentKind;
-use authz::permissions::{ORGANIZATION_MANAGE, PROJECT_CREATE, PROJECT_MANAGE, WORKSPACE_CREATE};
+use authz::permissions::{
+    CONNECTION_CREATE, CONNECTION_DELETE, CONNECTION_TEST, CONNECTION_UPDATE, CONNECTION_VIEW,
+    ORGANIZATION_MANAGE, PROJECT_CREATE, PROJECT_MANAGE, WORKSPACE_CREATE,
+};
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -30,13 +34,22 @@ const BINDING: &str = "/organizations/{org}/members/{member}/role-bindings/{bind
 const WORKSPACES: &str = "/organizations/{org}/workspaces";
 const PROJECTS: &str = "/organizations/{org}/workspaces/{ws}/projects";
 const ENVIRONMENTS: &str = "/organizations/{org}/projects/{project}/environments";
+const CONNECTIONS: &str = "/organizations/{org}/projects/{project}/environments/{env}/connections";
+const CONNECTION: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/connections/{connection}";
+const CONNECTION_DRAFT_TEST: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/connections/test";
+const CONNECTION_STORED_TEST: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/connections/{connection}/test";
 
 /// The declaration of every endpoint. Adding one here is the only way to add one.
 pub fn api(state: AppState) -> ApiRouter {
     use Access::{Member, Requires, SignedIn};
-    use Verb::{Delete, Get, Post};
+    use Verb::{Delete, Get, Patch, Post};
 
     let manage = Requires(ORGANIZATION_MANAGE);
+    let view = Requires(CONNECTION_VIEW);
+    let test = Requires(CONNECTION_TEST);
 
     ApiRouter::new(state)
         .endpoint(Get, "/me", SignedIn, me)
@@ -63,6 +76,29 @@ pub fn api(state: AppState) -> ApiRouter {
             ENVIRONMENTS,
             Requires(PROJECT_MANAGE),
             create_environment,
+        )
+        .endpoint(Get, CONNECTIONS, view, connections::list)
+        .endpoint(
+            Post,
+            CONNECTIONS,
+            Requires(CONNECTION_CREATE),
+            connections::create,
+        )
+        .endpoint(Post, CONNECTION_DRAFT_TEST, test, connections::test_draft)
+        .endpoint(Get, CONNECTION, view, connections::get)
+        .endpoint(
+            Patch,
+            CONNECTION,
+            Requires(CONNECTION_UPDATE),
+            connections::update,
+        )
+        .endpoint(Post, CONNECTION_STORED_TEST, test, connections::test_stored)
+        // Deletions come last: the generated tests call the routes in this order.
+        .endpoint(
+            Delete,
+            CONNECTION,
+            Requires(CONNECTION_DELETE),
+            connections::delete,
         )
 }
 

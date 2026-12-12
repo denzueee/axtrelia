@@ -20,7 +20,9 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::Response;
 use axum::routing::{MethodFilter, on};
 use shared_infra::db::{RlsContext, begin};
-use shared_kernel::{AppError, OrganizationId, ProjectId, TenantContext, WorkspaceId};
+use shared_kernel::{
+    AppError, EnvironmentId, OrganizationId, ProjectId, TenantContext, WorkspaceId,
+};
 use sqlx::PgConnection;
 use tenancy::memberships::{self, MembershipStatus};
 use tenancy::{entitlements, resources};
@@ -35,8 +37,8 @@ use crate::http::AppState;
 pub enum Access {
     /// Any signed-in user. No organization is involved.
     SignedIn,
-    /// An active member of the organization in the path. A workspace or project in the path
-    /// must also be visible to the member; lists are filtered by the handler.
+    /// An active member of the organization in the path. A workspace, project or environment
+    /// in the path must also be visible to the member; lists are filtered by the handler.
     Member,
     /// A member who holds this permission on the resource named by the path.
     Requires(Permission),
@@ -46,13 +48,14 @@ pub enum Access {
 pub enum Verb {
     Get,
     Post,
+    Patch,
     Delete,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Endpoint {
     pub verb: Verb,
-    /// Path below `/api/v1`, with `{org}`, `{ws}` and `{project}` placeholders.
+    /// Path below `/api/v1`, with `{org}`, `{ws}`, `{project}` and `{env}` placeholders.
     pub path: &'static str,
     pub access: Access,
 }
@@ -86,6 +89,7 @@ impl ApiRouter {
         let filter = match verb {
             Verb::Get => MethodFilter::GET,
             Verb::Post => MethodFilter::POST,
+            Verb::Patch => MethodFilter::PATCH,
             Verb::Delete => MethodFilter::DELETE,
         };
         let guard = from_fn_with_state((self.state.clone(), access), authorize);
@@ -119,6 +123,12 @@ pub struct Tenant {
 }
 
 impl Tenant {
+    /// Whether the caller holds `permission` on the resource of the path, for handlers that
+    /// need a second permission besides the declared one.
+    pub fn allows(&self, permission: Permission) -> Decision {
+        self.decide(permission, &self.resource)
+    }
+
     fn decide(&self, permission: Permission, resource: &ResourcePath) -> Decision {
         authz::decide(
             &self.entitlements,
@@ -234,6 +244,10 @@ async fn resolve(
         .map(|v| ProjectId::from_public(v).ok_or(AppError::NotFound))
         .transpose()?;
 
+    let environment = param(params, "env")
+        .map(|v| EnvironmentId::from_public(v).ok_or(AppError::NotFound))
+        .transpose()?;
+
     let user = &caller.user;
     let identity = RlsContext::identity(user.subject.clone(), user.id.0);
     let mut tx = begin(&state.pool, &identity).await?;
@@ -252,16 +266,28 @@ async fn resolve(
         TenantContext::from_authenticated(organization),
     );
     let mut tx = begin(&state.pool, &rls).await?;
-    let resource = match (workspace, project) {
-        (workspace, Some(project)) => {
+    let resource = match (workspace, project, environment) {
+        (workspace, project, Some(environment)) => {
+            let path = resources::environment(&mut tx, organization, environment).await?;
+            // The environment must belong to the project, and workspace, the path names.
+            if project.is_some_and(|p| path.project != Some(p.0))
+                || workspace.is_some_and(|w| path.workspace != Some(w.0))
+            {
+                return Err(AppError::NotFound.into());
+            }
+            path
+        }
+        (workspace, Some(project), None) => {
             let path = resources::project(&mut tx, organization, project).await?;
             if workspace.is_some_and(|w| path.workspace != Some(w.0)) {
                 return Err(AppError::NotFound.into());
             }
             path
         }
-        (Some(workspace), None) => resources::workspace(&mut tx, organization, workspace).await?,
-        (None, None) => resources::organization(organization),
+        (Some(workspace), None, None) => {
+            resources::workspace(&mut tx, organization, workspace).await?
+        }
+        (None, None, None) => resources::organization(organization),
     };
     let tenant = Tenant {
         rls,
@@ -317,10 +343,12 @@ pub(crate) async fn audit_refusal(
     permission: Permission,
     reason: &str,
 ) -> Result<(), ApiError> {
-    let resource_type = match (tenant.resource.project, tenant.resource.workspace) {
-        (Some(_), _) => "project",
-        (None, Some(_)) => "workspace",
-        (None, None) => "organization",
+    let resource = &tenant.resource;
+    let resource_type = match (resource.environment, resource.project, resource.workspace) {
+        (Some(_), _, _) => "environment",
+        (None, Some(_), _) => "project",
+        (None, None, Some(_)) => "workspace",
+        (None, None, None) => "organization",
     };
     audit::record(
         conn,

@@ -52,7 +52,7 @@ Codes are stable strings, upper snake case, listed in the OpenAPI document. Erro
 | Invitations | `POST /organizations/{org}/invitations` | `organization.manage` |
 | Catalogue (built) | `GET /organizations/{org}/connectors`: each manifest with its schemas | member |
 | Catalogue | `POST /connector-installs` | `organization.manage` |
-| Connections | under `/organizations/{org}/projects/{project}/environments/{env}`: `POST .../connections`, `POST .../connections/{connection}/test`, `POST .../connections/test` (settings in the body, nothing stored) | `connection.create`, `connection.test` |
+| Connections (built) | under `/organizations/{org}/projects/{project}/environments/{env}`: `GET`, `POST .../connections`, `GET`, `PATCH`, `DELETE .../connections/{connection}`, `POST .../connections/{connection}/test`, `POST .../connections/test` (settings in the body, nothing stored) | `connection.view`, `.create`, `.update`, `.delete`, `.test`; storing credentials also needs `secret.manage` |
 | Devices | `POST /connections/{id}/discover`, `POST /assets`, `POST /data-points` | `device.manage` |
 | Workflows | `POST /workflows`, `POST /workflows/{id}/versions`, `POST /workflows/{id}/test` | `integration.design`, `integration.test` |
 | Deployments | `POST /deployments`, `POST /deployments/{id}/approve`, `POST /deployments/{id}/rollback` | `deployment.create`, `workflow.approve`, `deployment.rollback` |
@@ -78,6 +78,12 @@ A node is visible to a member who holds `organization.view` on it or on anything
 ```
 
 A failing test is a successful call with `ok: false`; the HTTP error is reserved for problems with the request itself.
+
+### Connection bodies
+
+Create takes `name`, `connector_id`, `config` (checked against the connector's `config_schema`), `credentials` (name to value, checked against `auth_schema`) and `writes` (default `false`). `PATCH` takes any of `name`, `config`, `writes` and `credentials`; an absent field keeps what is stored, and `credentials` replaces the whole set. Changing `config` of a connection that has credentials requires `credentials` in the same request, so a stored secret is never sent to an address it was not entered for. For the same reason a draft test uses only the credentials in its body.
+
+Answers never hold a credential value. Its name, version and time of change are listed for holders of `secret.view_metadata`; for everyone else the field is absent. A test is recorded in the audit log, a draft test with the settings tried.
 
 ## Sample: sensitive operation
 

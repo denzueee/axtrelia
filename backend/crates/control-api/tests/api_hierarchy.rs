@@ -4,161 +4,21 @@
 //! the endpoint declarations, so a new endpoint is covered without writing a test for it.
 //! N-01, N-02 and N-06 refer to docs/04-tenancy-rbac.md.
 
+mod common;
+
+use common::{Api, Tenant, org_scope};
 use control_api::access::{Access, Endpoint, Verb};
 use control_api::{AppState, router, v1};
 use http_body_util::BodyExt;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use shared_infra::db::{RlsContext, begin};
-use shared_kernel::{
-    MembershipId, OrganizationId, ProjectId, RoleBindingId, TenantContext, UserId, WorkspaceId,
-};
-use tenancy::memberships::{self, MembershipStatus, RoleBinding};
-use tenancy::{Actor, users};
-use test_support::TestDb;
+use shared_kernel::{OrganizationId, ProjectId, RoleBindingId, TenantContext, UserId, WorkspaceId};
+use tenancy::Actor;
+use tenancy::memberships::{self, MembershipStatus};
 use test_support::idp::TestIdp;
 use time::{Duration, OffsetDateTime};
 use tower::ServiceExt;
-
-struct Api {
-    db: TestDb,
-    idp: TestIdp,
-    base: String,
-    client: reqwest::Client,
-}
-
-struct Tenant {
-    org: String,
-    ws: String,
-    project: String,
-}
-
-impl Api {
-    async fn start() -> Api {
-        let db = TestDb::start().await;
-        let idp = TestIdp::new();
-        let state = AppState::new(db.app.clone(), idp.authenticator());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
-        Api {
-            db,
-            idp,
-            base: format!("http://{addr}/api/v1"),
-            client: reqwest::Client::new(),
-        }
-    }
-
-    async fn send(
-        &self,
-        verb: Verb,
-        path: &str,
-        subject: Option<&str>,
-        body: Option<Value>,
-    ) -> (StatusCode, Value) {
-        let url = format!("{}{path}", self.base);
-        let mut request = match verb {
-            Verb::Get => self.client.get(url),
-            Verb::Post => self.client.post(url),
-            Verb::Delete => self.client.delete(url),
-        };
-        if let Some(subject) = subject {
-            request = request.bearer_auth(self.idp.token(subject, subject));
-        }
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        let response = request.send().await.unwrap();
-        let status = response.status();
-        (status, response.json().await.unwrap_or(Value::Null))
-    }
-
-    async fn get(&self, subject: &str, path: &str) -> (StatusCode, Value) {
-        self.send(Verb::Get, path, Some(subject), None).await
-    }
-
-    async fn post(&self, subject: &str, path: &str, body: Value) -> (StatusCode, Value) {
-        self.send(Verb::Post, path, Some(subject), Some(body)).await
-    }
-
-    /// Creates something and returns its id.
-    async fn create(&self, subject: &str, path: &str, body: Value) -> String {
-        let (status, body) = self.post(subject, path, body).await;
-        assert_eq!(status, StatusCode::CREATED, "{path}: {body}");
-        body["data"]["id"].as_str().unwrap().to_string()
-    }
-
-    /// An organization owned by `owner` with one workspace and one project.
-    async fn tenant(&self, owner: &str) -> Tenant {
-        let org = self
-            .create(owner, "/organizations", json!({ "name": owner }))
-            .await;
-        let ws = self
-            .create(
-                owner,
-                &format!("/organizations/{org}/workspaces"),
-                json!({ "name": "Plant" }),
-            )
-            .await;
-        let project = self
-            .create(
-                owner,
-                &format!("/organizations/{org}/workspaces/{ws}/projects"),
-                json!({ "name": "Cooling" }),
-            )
-            .await;
-        Tenant { org, ws, project }
-    }
-
-    /// Adds `subject` to the organization with one role, through the persistence layer (there
-    /// is no endpoint for members yet).
-    async fn member(
-        &self,
-        owner: &str,
-        tenant: &Tenant,
-        subject: &str,
-        grant: Option<(&str, authz::GrantScope, Option<OffsetDateTime>)>,
-    ) -> MembershipId {
-        let user = self.user(subject).await;
-        let owner = self.user(owner).await;
-        let org = OrganizationId::from_public(&tenant.org).unwrap();
-        let ctx = RlsContext::member("test-seed", owner.0, TenantContext::from_authenticated(org));
-        let mut tx = begin(&self.db.app, &ctx).await.unwrap();
-        let actor = Actor {
-            user: owner,
-            request_id: None,
-        };
-        let membership = memberships::add(&mut tx, org, user, actor).await.unwrap();
-        if let Some((role_name, scope, expires_at)) = grant {
-            let binding = RoleBinding {
-                membership,
-                role_name,
-                scope,
-                expires_at,
-            };
-            memberships::bind_role(&mut tx, org, binding, actor)
-                .await
-                .unwrap();
-        }
-        tx.commit().await.unwrap();
-        membership
-    }
-
-    async fn user(&self, subject: &str) -> UserId {
-        let mut tx = begin(&self.db.app, &RlsContext::subject(subject))
-            .await
-            .unwrap();
-        let user = users::find_or_create(&mut tx, subject, Some(subject))
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        user.id
-    }
-}
-
-fn org_scope(tenant: &Tenant) -> authz::GrantScope {
-    authz::GrantScope::Organization(OrganizationId::from_public(&tenant.org).unwrap().0)
-}
 
 fn endpoints() -> Vec<Endpoint> {
     let pool = sqlx::postgres::PgPoolOptions::new()
@@ -169,11 +29,13 @@ fn endpoints() -> Vec<Endpoint> {
         .to_vec()
 }
 
-/// Real ids for the member routes: a member, one of its bindings and a user to add.
+/// Real ids for the routes that name one thing.
 struct Targets {
     member: String,
     binding: String,
     new_user: String,
+    environment: String,
+    connection: String,
 }
 
 impl Targets {
@@ -192,7 +54,29 @@ impl Targets {
                 .fetch_one(&api.db.admin)
                 .await
                 .unwrap();
+        let environment = api
+            .create(
+                "owner",
+                &format!(
+                    "/organizations/{}/projects/{}/environments",
+                    owner.org, owner.project
+                ),
+                json!({ "name": "Target", "kind": "staging" }),
+            )
+            .await;
+        let connection = api
+            .create(
+                "owner",
+                &format!(
+                    "/organizations/{}/projects/{}/environments/{environment}/connections",
+                    owner.org, owner.project
+                ),
+                json!({ "name": "Target", "connector_id": "rest", "config": unreachable() }),
+            )
+            .await;
         Targets {
+            environment,
+            connection,
             member: member.public(),
             binding: RoleBindingId(binding).public(),
             new_user: api.user("newcomer").await.public(),
@@ -204,6 +88,8 @@ impl Targets {
             .replace("{org}", &tenant.org)
             .replace("{ws}", &tenant.ws)
             .replace("{project}", &tenant.project)
+            .replace("{env}", &self.environment)
+            .replace("{connection}", &self.connection)
             .replace("{member}", &self.member)
             .replace("{binding}", &self.binding);
         assert!(
@@ -213,22 +99,30 @@ impl Targets {
         filled
     }
 
-    /// A body every current POST endpoint accepts. Role bindings refuse unknown fields, so
-    /// that route gets its own.
+    /// A body every current POST and PATCH endpoint accepts. Role bindings refuse unknown
+    /// fields, so that route gets its own.
     fn body(&self, endpoint: &Endpoint) -> Option<Value> {
-        (endpoint.verb == Verb::Post).then(|| {
-            if endpoint.path.ends_with("/role-bindings") {
-                json!({ "role": "viewer", "scope_type": "organization" })
-            } else {
-                json!({
-                    "name": "Generated",
-                    "kind": "staging",
-                    "user_id": self.new_user,
-                    "status": "active",
-                })
+        match endpoint.verb {
+            Verb::Get | Verb::Delete => None,
+            Verb::Patch => Some(json!({ "writes": false })),
+            Verb::Post if endpoint.path.ends_with("/role-bindings") => {
+                Some(json!({ "role": "viewer", "scope_type": "organization" }))
             }
-        })
+            Verb::Post => Some(json!({
+                "name": "Generated",
+                "kind": "staging",
+                "user_id": self.new_user,
+                "status": "active",
+                "connector_id": "rest",
+                "config": unreachable(),
+            })),
+        }
     }
+}
+
+/// Settings that are valid and lead nowhere, so a generated connection test ends quickly.
+fn unreachable() -> Value {
+    json!({ "base_url": "https://nothing.invalid" })
 }
 
 #[tokio::test]
@@ -248,7 +142,8 @@ async fn every_declared_endpoint_enforces_its_declaration() {
     let targets = Targets::prepare(&api, &owner).await;
 
     let endpoints = endpoints();
-    assert!(endpoints.len() >= 14, "endpoint table is missing entries");
+    let viewer = authz::roles::find("viewer").unwrap();
+    assert!(endpoints.len() >= 21, "endpoint table is missing entries");
     for endpoint in &endpoints {
         let path = targets.fill(endpoint.path, &owner);
         let label = format!("{:?} {}", endpoint.verb, endpoint.path);
@@ -268,17 +163,21 @@ async fn every_declared_endpoint_enforces_its_declaration() {
             StatusCode::NOT_FOUND,
             "{label}"
         );
+        // Below the organization, a node the member cannot see looks missing.
+        let below = endpoint.path.contains("{ws}") || endpoint.path.contains("{project}");
+        let unseen = if below {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::FORBIDDEN
+        };
         match endpoint.access {
-            Access::Requires(_) => {
-                assert_eq!(call(Some("viewer")).await, StatusCode::FORBIDDEN, "{label}");
-                // Below the organization, a node the member cannot see looks missing.
-                let below = endpoint.path.contains("{ws}") || endpoint.path.contains("{project}");
-                let expected = if below {
-                    StatusCode::NOT_FOUND
+            Access::Requires(permission) => {
+                assert_eq!(call(Some("no-role")).await, unseen, "{label}");
+                if viewer.holds(permission) {
+                    assert_eq!(call(Some("viewer")).await, StatusCode::OK, "{label}");
                 } else {
-                    StatusCode::FORBIDDEN
-                };
-                assert_eq!(call(Some("no-role")).await, expected, "{label}");
+                    assert_eq!(call(Some("viewer")).await, StatusCode::FORBIDDEN, "{label}");
+                }
             }
             Access::Member => {
                 assert_eq!(call(Some("viewer")).await, StatusCode::OK, "{label}");

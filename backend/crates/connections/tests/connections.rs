@@ -302,11 +302,13 @@ async fn new_settings_need_the_credentials_again() {
             config: Some(&same),
             writes: Some(true),
             credentials: None,
+            connector_version: Some("0.2.0"),
         },
     )
     .await
     .unwrap();
     let connection = read(&db, &org, id).await;
+    assert_eq!(connection.connector_version, "0.2.0");
     assert_eq!(
         (connection.name.as_str(), connection.writes),
         ("CRM staging", true)
