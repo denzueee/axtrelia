@@ -43,7 +43,7 @@ export AUTH_AUDIENCE=axtrelia-api                               # expected `aud`
 export AUTH_JWKS_FILE=./jwks.json                               # the provider's public signing keys
 curl -fsS -o jwks.json "$AUTH_ISSUER/protocol/openid-connect/certs"
 export SECRET_KEY_FILE=./secrets.key   # master keys for stored credentials
-[ -f secrets.key ] || cargo run -q -p control-api -- keygen dev-1 > secrets.key
+[ -s secrets.key ] || (umask 077 && cargo run -q -p control-api -- keygen dev-1 > secrets.key)
 export ALLOW_PRIVATE_EGRESS=true       # lets connectors reach targets on your own network
 cargo run -p control-api -- migrate
 cargo run -p control-api
