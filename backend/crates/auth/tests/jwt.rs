@@ -95,7 +95,7 @@ fn a_valid_token_yields_the_verified_identity() {
         identity,
         Identity {
             subject: "user-1".into(),
-            display_name: "Ada Lovelace".into()
+            display_name: Some("Ada Lovelace".into())
         }
     );
 }
@@ -119,6 +119,57 @@ fn a_jwks_key_without_an_id_is_not_used() {
     assert_eq!(
         JwtAuthenticator::from_jwks(ISSUER, AUDIENCE, &jwks).unwrap_err(),
         ConfigError::NoUsableKeys
+    );
+}
+
+#[test]
+fn encryption_keys_and_other_algorithms_are_not_loaded() {
+    let keys = Keys::generate();
+    let x = URL_SAFE_NO_PAD.encode(keys.public_bytes());
+    for extra in [
+        json!({"use": "enc"}),
+        json!({"alg": "RSA-OAEP"}),
+        json!({"alg": "RS256"}),
+    ] {
+        let mut jwk = json!({"kty": "OKP", "crv": "Ed25519", "kid": "k1", "x": x});
+        for (name, value) in extra.as_object().unwrap() {
+            jwk[name] = value.clone();
+        }
+        let jwks = json!({"keys": [jwk]}).to_string();
+        assert_eq!(
+            JwtAuthenticator::from_jwks(ISSUER, AUDIENCE, &jwks).unwrap_err(),
+            ConfigError::NoUsableKeys,
+            "loaded a key with {extra}"
+        );
+    }
+}
+
+#[test]
+fn an_encryption_key_sharing_an_id_does_not_replace_the_signing_key() {
+    let signing = Keys::generate();
+    let other = Keys::generate();
+    let jwks = json!({"keys": [
+        {"kty": "OKP", "crv": "Ed25519", "kid": "k1", "use": "sig",
+         "x": URL_SAFE_NO_PAD.encode(signing.public_bytes())},
+        {"kty": "OKP", "crv": "Ed25519", "kid": "k1", "use": "enc",
+         "x": URL_SAFE_NO_PAD.encode(other.public_bytes())},
+    ]})
+    .to_string();
+    let auth = JwtAuthenticator::from_jwks(ISSUER, AUDIENCE, &jwks).unwrap();
+    assert!(auth.verify(&signing.sign(Some("k1"), &claims())).is_ok());
+    assert!(auth.verify(&other.sign(Some("k1"), &claims())).is_err());
+}
+
+#[test]
+fn two_signing_keys_with_one_id_are_a_configuration_error() {
+    let key = |k: &Keys| {
+        json!({"kty": "OKP", "crv": "Ed25519", "kid": "k1",
+               "x": URL_SAFE_NO_PAD.encode(k.public_bytes())})
+    };
+    let jwks = json!({"keys": [key(&Keys::generate()), key(&Keys::generate())]}).to_string();
+    assert_eq!(
+        JwtAuthenticator::from_jwks(ISSUER, AUDIENCE, &jwks).unwrap_err(),
+        ConfigError::DuplicateKeyId
     );
 }
 

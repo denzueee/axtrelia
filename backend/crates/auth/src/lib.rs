@@ -13,7 +13,8 @@
 use std::collections::HashMap;
 
 use jsonwebtoken::jwk::{
-    AlgorithmParameters, EllipticCurve, EllipticCurveKeyParameters, Jwk, JwkSet,
+    AlgorithmParameters, EllipticCurve, EllipticCurveKeyParameters, Jwk, JwkSet, KeyAlgorithm,
+    PublicKeyUse,
 };
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
@@ -26,7 +27,9 @@ const LEEWAY_SECONDS: u64 = 30;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
     pub subject: String,
-    pub display_name: String,
+    /// `None` when the token carries no usable name, which is common for access tokens. The
+    /// caller must then keep whatever name it already has.
+    pub display_name: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -99,8 +102,10 @@ impl JwtAuthenticator {
         Ok(self)
     }
 
-    /// Loads the signing keys from a JWKS document. Keys without an id, with a symmetric type
-    /// or with an unsupported curve are skipped; at least one usable key is required.
+    /// Loads the signing keys from a JWKS document. Keys that are not for signatures (`use`),
+    /// whose declared `alg` is not the supported one for their type, without an id, symmetric
+    /// or on an unsupported curve are skipped. At least one usable key is required, and two
+    /// usable keys must not share an id.
     pub fn from_jwks(
         issuer: impl Into<String>,
         audience: impl Into<String>,
@@ -118,7 +123,9 @@ impl JwtAuthenticator {
             let Ok(key) = DecodingKey::from_jwk(jwk) else {
                 continue;
             };
-            auth.keys.insert(kid, (algorithm, key));
+            if auth.keys.insert(kid, (algorithm, key)).is_some() {
+                return Err(ConfigError::DuplicateKeyId);
+            }
         }
         if auth.keys.is_empty() {
             return Err(ConfigError::NoUsableKeys);
@@ -137,6 +144,8 @@ pub enum ConfigError {
     BadJwks,
     #[error("the JWKS document has no usable signing key")]
     NoUsableKeys,
+    #[error("the JWKS document repeats a key id")]
+    DuplicateKeyId,
     #[error("only RS256, ES256 and EdDSA are supported")]
     UnsupportedAlgorithm,
 }
@@ -149,6 +158,22 @@ fn is_allowed(algorithm: Algorithm) -> bool {
 }
 
 fn algorithm_for(jwk: &Jwk) -> Option<Algorithm> {
+    // Providers publish encryption keys in the same document; they must never verify tokens.
+    if matches!(&jwk.common.public_key_use, Some(u) if *u != PublicKeyUse::Signature) {
+        return None;
+    }
+    let algorithm = algorithm_for_type(jwk)?;
+    let declared_matches = match jwk.common.key_algorithm {
+        None => true,
+        Some(KeyAlgorithm::RS256) => algorithm == Algorithm::RS256,
+        Some(KeyAlgorithm::ES256) => algorithm == Algorithm::ES256,
+        Some(KeyAlgorithm::EdDSA) => algorithm == Algorithm::EdDSA,
+        Some(_) => false,
+    };
+    declared_matches.then_some(algorithm)
+}
+
+fn algorithm_for_type(jwk: &Jwk) -> Option<Algorithm> {
     match &jwk.algorithm {
         AlgorithmParameters::RSA(_) => Some(Algorithm::RS256),
         AlgorithmParameters::EllipticCurve(EllipticCurveKeyParameters {
@@ -184,16 +209,26 @@ impl Authenticator for JwtAuthenticator {
     }
 }
 
+/// Control characters are dropped: PostgreSQL rejects NUL in text, and none of them belong in
+/// a name that is shown to other people.
+fn clean_name(raw: &str) -> String {
+    let visible: String = raw.chars().filter(|c| !c.is_control()).collect();
+    visible.trim().chars().take(MAX_DISPLAY_NAME).collect()
+}
+
 fn identity_from(claims: Claims) -> Result<Identity, AuthError> {
-    if claims.sub.is_empty() || claims.sub.len() > MAX_SUBJECT {
+    // A subject is an identifier, so it is refused rather than rewritten.
+    if claims.sub.is_empty()
+        || claims.sub.len() > MAX_SUBJECT
+        || claims.sub.chars().any(char::is_control)
+    {
         return Err(AuthError::Invalid);
     }
     let display_name = [claims.name, claims.preferred_username]
         .into_iter()
         .flatten()
-        .map(|n| n.trim().chars().take(MAX_DISPLAY_NAME).collect::<String>())
-        .find(|n| !n.is_empty())
-        .unwrap_or_else(|| "Unnamed user".to_string());
+        .map(|n| clean_name(&n))
+        .find(|n| !n.is_empty());
     Ok(Identity {
         subject: claims.sub,
         display_name,
@@ -223,7 +258,7 @@ mod tests {
             preferred_username: Some("ada1".into()),
         })
         .unwrap();
-        assert_eq!(named.display_name, "Ada");
+        assert_eq!(named.display_name.as_deref(), Some("Ada"));
 
         let username = identity_from(Claims {
             sub: "s".into(),
@@ -231,7 +266,7 @@ mod tests {
             preferred_username: Some("ada1".into()),
         })
         .unwrap();
-        assert_eq!(username.display_name, "ada1");
+        assert_eq!(username.display_name.as_deref(), Some("ada1"));
 
         let none = identity_from(Claims {
             sub: "s".into(),
@@ -239,7 +274,7 @@ mod tests {
             preferred_username: None,
         })
         .unwrap();
-        assert_eq!(none.display_name, "Unnamed user");
+        assert_eq!(none.display_name, None);
 
         let long = identity_from(Claims {
             sub: "s".into(),
@@ -247,12 +282,24 @@ mod tests {
             preferred_username: None,
         })
         .unwrap();
-        assert_eq!(long.display_name.chars().count(), MAX_DISPLAY_NAME);
+        assert_eq!(long.display_name.unwrap().chars().count(), MAX_DISPLAY_NAME);
+
+        let control = identity_from(Claims {
+            sub: "s".into(),
+            name: Some("Ada\u{0}\n".into()),
+            preferred_username: None,
+        })
+        .unwrap();
+        assert_eq!(control.display_name.as_deref(), Some("Ada"));
     }
 
     #[test]
     fn an_empty_or_oversized_subject_is_refused() {
-        for sub in [String::new(), "x".repeat(MAX_SUBJECT + 1)] {
+        for sub in [
+            String::new(),
+            "x".repeat(MAX_SUBJECT + 1),
+            "a\u{0}b".to_string(),
+        ] {
             let result = identity_from(Claims {
                 sub,
                 name: None,
