@@ -1,11 +1,12 @@
-//! Managing members and their roles. The one rule that matters here: nobody can give, take
-//! away or switch off access they do not hold themselves (see [`authz::may_grant`]), and
-//! nobody can change their own.
+//! Managing members and their roles. The one rule that matters here: nobody can give access
+//! they do not hold ([`authz::may_grant`]) or take away access that governs more than they do
+//! ([`authz::may_remove`]), and nobody can change their own.
 //!
 //! Every function runs on the organization's transaction, checks first and writes after, so a
 //! refusal leaves nothing behind and the caller may still record it in the same transaction.
 
 use audit::{AuditEvent, Outcome};
+use authz::permissions::ORGANIZATION_MANAGE;
 use authz::{Entitlement, GrantScope, ResourcePath, roles};
 use shared_kernel::{
     EnvironmentId, MembershipId, OrganizationId, ProjectId, RoleBindingId, UserId, WorkspaceId,
@@ -15,14 +16,40 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::memberships::{self, MembershipStatus, RoleBinding};
-use crate::{Actor, TenancyError, resources};
+use crate::{Actor, TenancyError, entitlements, resources};
 
-/// Who is acting, in which organization, and with what access.
+/// Who is acting, and in which organization. Their access is read inside the change, not
+/// taken from the request.
 #[derive(Debug, Clone, Copy)]
 pub struct Admin<'a> {
     pub organization: OrganizationId,
     pub actor: Actor<'a>,
-    pub entitlements: &'a [Entitlement],
+}
+
+/// Makes changes to one organization's access happen one at a time, then reads what the actor
+/// holds *now*. Without this, two owners suspending each other at the same moment would both
+/// pass their checks and leave the organization without an owner. The lock is released when
+/// the transaction ends.
+async fn lock_and_load(
+    conn: &mut PgConnection,
+    admin: Admin<'_>,
+) -> Result<Vec<Entitlement>, TenancyError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("access:{}", admin.organization.0))
+        .execute(&mut *conn)
+        .await?;
+    let held = entitlements::load(conn, admin.organization, admin.actor.user).await?;
+    let request = authz::Request {
+        permission: ORGANIZATION_MANAGE,
+        resource: &resources::organization(admin.organization),
+        now: OffsetDateTime::now_utc(),
+        approved: false,
+    };
+    if authz::decide(&held, &request).is_allowed() {
+        Ok(held)
+    } else {
+        Err(TenancyError::Forbidden)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +142,7 @@ pub async fn add_member(
     admin: Admin<'_>,
     user: UserId,
 ) -> Result<MembershipId, TenancyError> {
+    lock_and_load(conn, admin).await?;
     memberships::add(conn, admin.organization, user, admin.actor).await
 }
 
@@ -157,22 +185,28 @@ async fn scope_path(
     }
 }
 
-async fn covers(
+/// Refuses unless the actor may take this binding away. A binding that has ended, names a
+/// role that no longer exists or points at a removed resource grants nothing, so it never
+/// stands in the way.
+async fn may_take_away(
     conn: &mut PgConnection,
     admin: Admin<'_>,
-    role_name: &str,
-    scope: GrantScope,
-    expires_at: Option<OffsetDateTime>,
+    held: &[Entitlement],
+    binding: &Binding,
 ) -> Result<(), TenancyError> {
-    let role = roles::find(role_name).ok_or(TenancyError::NotFound)?;
-    let path = scope_path(conn, admin.organization, scope).await?;
-    if authz::may_grant(
-        admin.entitlements,
-        &role,
-        &path,
-        expires_at,
-        OffsetDateTime::now_utc(),
-    ) {
+    let now = OffsetDateTime::now_utc();
+    if binding.expires_at.is_some_and(|end| end <= now) {
+        return Ok(());
+    }
+    let Some(role) = roles::find(&binding.role) else {
+        return Ok(());
+    };
+    let path = match scope_path(conn, admin.organization, binding.scope).await {
+        Ok(path) => path,
+        Err(TenancyError::NotFound) => return Ok(()),
+        Err(other) => return Err(other),
+    };
+    if authz::may_remove(held, &role, &path, binding.expires_at, now) {
         Ok(())
     } else {
         Err(TenancyError::Forbidden)
@@ -185,15 +219,14 @@ pub async fn grant(
     admin: Admin<'_>,
     binding: RoleBinding<'_>,
 ) -> Result<RoleBindingId, TenancyError> {
+    let held = lock_and_load(conn, admin).await?;
     other_member(conn, admin, binding.membership).await?;
-    covers(
-        conn,
-        admin,
-        binding.role_name,
-        binding.scope,
-        binding.expires_at,
-    )
-    .await?;
+    let role = roles::find(binding.role_name).ok_or(TenancyError::NotFound)?;
+    let path = scope_path(conn, admin.organization, binding.scope).await?;
+    let now = OffsetDateTime::now_utc();
+    if !authz::may_grant(&held, &role, &path, binding.expires_at, now) {
+        return Err(TenancyError::Forbidden);
+    }
     memberships::bind_role(conn, admin.organization, binding, admin.actor).await
 }
 
@@ -204,19 +237,14 @@ pub async fn revoke(
     membership: MembershipId,
     binding: RoleBindingId,
 ) -> Result<(), TenancyError> {
+    let held = lock_and_load(conn, admin).await?;
     other_member(conn, admin, membership).await?;
     let (_, found) = bindings(conn, admin.organization, Some(membership))
         .await?
         .into_iter()
         .find(|(_, b)| b.id == binding)
         .ok_or(TenancyError::NotFound)?;
-    // A binding that has already ended gives nothing, so anyone allowed here may remove it.
-    let ended = found
-        .expires_at
-        .is_some_and(|end| end <= OffsetDateTime::now_utc());
-    if !ended {
-        covers(conn, admin, &found.role, found.scope, found.expires_at).await?;
-    }
+    may_take_away(conn, admin, &held, &found).await?;
     sqlx::query("DELETE FROM role_bindings WHERE id = $1 AND organization_id = $2")
         .bind(binding.0)
         .bind(admin.organization.0)
@@ -243,28 +271,18 @@ pub async fn revoke(
     Ok(())
 }
 
-/// Suspends or reactivates another member. The actor must hold everything that member holds,
-/// so an admin cannot lock out an owner.
+/// Suspends or reactivates another member. The actor must be allowed to take away everything
+/// that member holds, so an admin cannot lock out an owner.
 pub async fn set_status(
     conn: &mut PgConnection,
     admin: Admin<'_>,
     membership: MembershipId,
     status: MembershipStatus,
 ) -> Result<(), TenancyError> {
+    let held = lock_and_load(conn, admin).await?;
     other_member(conn, admin, membership).await?;
-    let now = OffsetDateTime::now_utc();
     for (_, binding) in bindings(conn, admin.organization, Some(membership)).await? {
-        if binding.expires_at.is_some_and(|end| end <= now) {
-            continue;
-        }
-        covers(
-            conn,
-            admin,
-            &binding.role,
-            binding.scope,
-            binding.expires_at,
-        )
-        .await?;
+        may_take_away(conn, admin, &held, &binding).await?;
     }
     memberships::set_status(conn, admin.organization, membership, status, admin.actor).await
 }

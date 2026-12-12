@@ -19,8 +19,8 @@ use sqlx::{Postgres, Transaction};
 use tenancy::TenancyError;
 use tenancy::administration::{self, Admin, Binding, Member};
 use tenancy::memberships::{MembershipStatus, RoleBinding};
-use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use time::{OffsetDateTime, UtcOffset};
 
 use crate::access::{Tenant, audit_refusal};
 use crate::caller::Caller;
@@ -38,13 +38,16 @@ pub struct NewStatus {
     status: String,
 }
 
+/// The scope has the same shape as in the list response and must always be named: a typo or a
+/// missing field must never widen a grant, so unknown fields are refused too.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NewBinding {
     role: String,
-    /// At most one of these. None of them means the whole organization.
-    workspace_id: Option<String>,
-    project_id: Option<String>,
-    environment_id: Option<String>,
+    /// `organization`, `workspace`, `project` or `environment`.
+    scope_type: String,
+    /// Required for every type but `organization`.
+    scope_id: Option<String>,
     expires_at: Option<String>,
 }
 
@@ -93,45 +96,48 @@ fn requested_scope(
     body: &NewBinding,
     organization: OrganizationId,
 ) -> Result<GrantScope, ApiError> {
-    let named = [&body.workspace_id, &body.project_id, &body.environment_id];
-    if named.iter().filter(|v| v.is_some()).count() > 1 {
-        return Err(invalid(
-            "scope",
-            "name at most one of workspace, project or environment",
-        ));
-    }
-    let bad = |field: &str| invalid(field, "not a valid id");
-    Ok(if let Some(v) = &body.workspace_id {
-        GrantScope::Workspace(
-            WorkspaceId::from_public(v)
-                .ok_or_else(|| bad("workspace_id"))?
+    let id = body.scope_id.as_deref();
+    let bad_id = || invalid("scope_id", "not a valid id for this scope_type");
+    Ok(match body.scope_type.as_str() {
+        "organization" => {
+            if id.is_some_and(|v| v != organization.public()) {
+                return Err(bad_id());
+            }
+            GrantScope::Organization(organization.0)
+        }
+        "workspace" => {
+            GrantScope::Workspace(id.and_then(WorkspaceId::from_public).ok_or_else(bad_id)?.0)
+        }
+        "project" => GrantScope::Project(id.and_then(ProjectId::from_public).ok_or_else(bad_id)?.0),
+        "environment" => GrantScope::Environment(
+            id.and_then(EnvironmentId::from_public)
+                .ok_or_else(bad_id)?
                 .0,
-        )
-    } else if let Some(v) = &body.project_id {
-        GrantScope::Project(
-            ProjectId::from_public(v)
-                .ok_or_else(|| bad("project_id"))?
-                .0,
-        )
-    } else if let Some(v) = &body.environment_id {
-        GrantScope::Environment(
-            EnvironmentId::from_public(v)
-                .ok_or_else(|| bad("environment_id"))?
-                .0,
-        )
-    } else {
-        GrantScope::Organization(organization.0)
+        ),
+        _ => {
+            return Err(invalid(
+                "scope_type",
+                "expected organization, workspace, project or environment",
+            ));
+        }
     })
 }
 
+/// A future time, returned in UTC with the precision the database keeps, so what is answered
+/// is exactly what is stored.
 fn requested_expiry(value: Option<&str>) -> Result<Option<OffsetDateTime>, ApiError> {
     let Some(value) = value else { return Ok(None) };
-    let expires_at = OffsetDateTime::parse(value, &Rfc3339)
-        .map_err(|_| invalid("expires_at", "expected an RFC 3339 time"))?;
-    if expires_at <= OffsetDateTime::now_utc() {
+    let bad = || invalid("expires_at", "expected an RFC 3339 time");
+    let parsed = OffsetDateTime::parse(value, &Rfc3339).map_err(|_| bad())?;
+    // Near year 9999 an offset can push the UTC time out of range; converting would panic.
+    let utc = parsed.checked_to_offset(UtcOffset::UTC).ok_or_else(bad)?;
+    let utc = utc
+        .replace_nanosecond(utc.nanosecond() / 1_000 * 1_000)
+        .map_err(|_| bad())?;
+    if utc <= OffsetDateTime::now_utc() {
         return Err(invalid("expires_at", "must be in the future"));
     }
-    Ok(Some(expires_at))
+    Ok(Some(utc))
 }
 
 /// Commits a successful change. A refusal by the access rules wrote nothing, so it is recorded
@@ -167,7 +173,6 @@ fn admin<'a>(tenant: &'a Tenant, caller: &Caller, request_id: &'a str) -> Admin<
     Admin {
         organization: tenant.organization,
         actor: super::actor(caller, request_id),
-        entitlements: tenant.entitlements(),
     }
 }
 

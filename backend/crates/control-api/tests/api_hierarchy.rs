@@ -213,16 +213,20 @@ impl Targets {
         filled
     }
 
-    /// A body every current POST endpoint accepts.
-    fn body(&self, verb: Verb) -> Option<Value> {
-        (verb == Verb::Post).then(|| {
-            json!({
-                "name": "Generated",
-                "kind": "staging",
-                "user_id": self.new_user,
-                "status": "active",
-                "role": "viewer",
-            })
+    /// A body every current POST endpoint accepts. Role bindings refuse unknown fields, so
+    /// that route gets its own.
+    fn body(&self, endpoint: &Endpoint) -> Option<Value> {
+        (endpoint.verb == Verb::Post).then(|| {
+            if endpoint.path.ends_with("/role-bindings") {
+                json!({ "role": "viewer", "scope_type": "organization" })
+            } else {
+                json!({
+                    "name": "Generated",
+                    "kind": "staging",
+                    "user_id": self.new_user,
+                    "status": "active",
+                })
+            }
         })
     }
 }
@@ -249,7 +253,7 @@ async fn every_declared_endpoint_enforces_its_declaration() {
         let path = targets.fill(endpoint.path, &owner);
         let label = format!("{:?} {}", endpoint.verb, endpoint.path);
         let call = async |subject: Option<&str>| {
-            api.send(endpoint.verb, &path, subject, targets.body(endpoint.verb))
+            api.send(endpoint.verb, &path, subject, targets.body(endpoint))
                 .await
                 .0
         };
@@ -689,7 +693,12 @@ async fn an_owner_adds_a_member_grants_a_role_and_takes_it_back() {
         .post(
             "ada",
             &bindings_path(&t, &bob),
-            json!({ "role": "viewer", "project_id": t.project, "expires_at": expires }),
+            json!({
+                "role": "viewer",
+                "scope_type": "project",
+                "scope_id": t.project,
+                "expires_at": expires,
+            }),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{granted}");
@@ -732,7 +741,7 @@ async fn an_admin_cannot_make_remove_or_suspend_an_owner() {
     api.create(
         "ada",
         &bindings_path(&t, &admin),
-        json!({ "role": "organization_admin" }),
+        json!({ "role": "organization_admin", "scope_type": "organization" }),
     )
     .await;
     let carol = add_member(&api, "adam", &t, "carol").await;
@@ -740,7 +749,7 @@ async fn an_admin_cannot_make_remove_or_suspend_an_owner() {
     api.create(
         "adam",
         &bindings_path(&t, &carol),
-        json!({ "role": "viewer" }),
+        json!({ "role": "viewer", "scope_type": "organization" }),
     )
     .await;
 
@@ -754,7 +763,7 @@ async fn an_admin_cannot_make_remove_or_suspend_an_owner() {
         (
             Verb::Post,
             bindings_path(&t, &carol),
-            Some(json!({ "role": "organization_owner" })),
+            Some(json!({ "role": "organization_owner", "scope_type": "organization" })),
         ),
         // Removing the owner's role, or locking the owner out.
         (
@@ -794,7 +803,7 @@ async fn nobody_changes_their_own_access() {
         (
             Verb::Post,
             bindings_path(&t, id),
-            Some(json!({ "role": "viewer" })),
+            Some(json!({ "role": "viewer", "scope_type": "organization" })),
         ),
         (
             Verb::Delete,
@@ -823,18 +832,21 @@ async fn member_requests_cannot_reach_into_another_organization() {
 
     // Another organization's member under my path, and another organization's scope.
     for (path, body) in [
-        (bindings_path(&a, &theirs), json!({ "role": "viewer" })),
+        (
+            bindings_path(&a, &theirs),
+            json!({ "role": "viewer", "scope_type": "organization" }),
+        ),
         (
             format!("/organizations/{}/members/{theirs}/status", a.org),
             json!({ "status": "suspended" }),
         ),
         (
             bindings_path(&a, &carol),
-            json!({ "role": "viewer", "workspace_id": b.ws }),
+            json!({ "role": "viewer", "scope_type": "workspace", "scope_id": b.ws }),
         ),
         (
             bindings_path(&a, &carol),
-            json!({ "role": "viewer", "project_id": b.project }),
+            json!({ "role": "viewer", "scope_type": "project", "scope_id": b.project }),
         ),
     ] {
         let (status, response) = api.post("ada", &path, body).await;
@@ -862,18 +874,45 @@ async fn member_input_is_checked() {
 
     for (path, body) in [
         (members.clone(), json!({ "user_id": "someone" })),
-        (bindings_path(&t, &bob), json!({ "role": "root" })),
         (
             bindings_path(&t, &bob),
-            json!({ "role": "viewer", "workspace_id": t.ws, "project_id": t.project }),
+            json!({ "role": "root", "scope_type": "organization" }),
+        ),
+        // No scope: it must never default to the whole organization.
+        (bindings_path(&t, &bob), json!({ "role": "viewer" })),
+        // A misspelled field must not be ignored.
+        (
+            bindings_path(&t, &bob),
+            json!({ "role": "viewer", "scope_type": "organization", "projectId": t.project }),
         ),
         (
             bindings_path(&t, &bob),
-            json!({ "role": "viewer", "expires_at": "2001-01-01T00:00:00Z" }),
+            json!({ "role": "viewer", "scope_type": "project" }),
         ),
         (
             bindings_path(&t, &bob),
-            json!({ "role": "viewer", "expires_at": "tomorrow" }),
+            json!({ "role": "viewer", "scope_type": "project", "scope_id": t.ws }),
+        ),
+        (
+            bindings_path(&t, &bob),
+            json!({ "role": "viewer", "scope_type": "galaxy" }),
+        ),
+        // In range as written, out of range in UTC.
+        (
+            bindings_path(&t, &bob),
+            json!({
+                "role": "viewer",
+                "scope_type": "organization",
+                "expires_at": "9999-12-31T23:00:00-05:00",
+            }),
+        ),
+        (
+            bindings_path(&t, &bob),
+            json!({ "role": "viewer", "scope_type": "organization", "expires_at": "2001-01-01T00:00:00Z" }),
+        ),
+        (
+            bindings_path(&t, &bob),
+            json!({ "role": "viewer", "scope_type": "organization", "expires_at": "tomorrow" }),
         ),
         (
             format!("{members}/{bob}/status"),
@@ -887,4 +926,56 @@ async fn member_input_is_checked() {
             "{body}: {response}"
         );
     }
+}
+
+#[tokio::test]
+async fn an_admin_can_offboard_a_developer_but_not_a_security_administrator() {
+    let api = Api::start().await;
+    let t = api.tenant("ada").await;
+    let admin = add_member(&api, "ada", &t, "adam").await;
+    let developer = add_member(&api, "ada", &t, "dev").await;
+    let security = add_member(&api, "ada", &t, "sec").await;
+    for (member, role) in [
+        (&admin, "organization_admin"),
+        (&developer, "integration_developer"),
+        (&security, "security_administrator"),
+    ] {
+        api.create(
+            "ada",
+            &bindings_path(&t, member),
+            json!({ "role": role, "scope_type": "organization" }),
+        )
+        .await;
+    }
+    let suspend = json!({ "status": "suspended" });
+    let status = |member: &str| format!("/organizations/{}/members/{member}/status", t.org);
+    let (code, body) = api.post("adam", &status(&developer), suspend.clone()).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let (code, _) = api.post("adam", &status(&security), suspend).await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_granted_expiry_is_answered_in_utc_exactly_as_stored() {
+    let api = Api::start().await;
+    let t = api.tenant("ada").await;
+    let bob = add_member(&api, "ada", &t, "bob").await;
+    let (status, granted) = api
+        .post(
+            "ada",
+            &bindings_path(&t, &bob),
+            json!({
+                "role": "viewer",
+                "scope_type": "organization",
+                "expires_at": "2099-01-01T07:00:00.123456789+07:00",
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{granted}");
+    assert_eq!(granted["data"]["expires_at"], "2099-01-01T00:00:00.123456Z");
+    let listed = membership_of(&api, &t, "bob").await;
+    assert_eq!(
+        listed["role_bindings"][0]["expires_at"],
+        granted["data"]["expires_at"]
+    );
 }

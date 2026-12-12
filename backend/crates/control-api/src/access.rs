@@ -119,11 +119,6 @@ pub struct Tenant {
 }
 
 impl Tenant {
-    /// The caller's own access in this organization.
-    pub fn entitlements(&self) -> &[Entitlement] {
-        &self.entitlements
-    }
-
     fn decide(&self, permission: Permission, resource: &ResourcePath) -> Decision {
         authz::decide(
             &self.entitlements,
