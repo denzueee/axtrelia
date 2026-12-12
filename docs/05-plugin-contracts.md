@@ -68,11 +68,23 @@ pub trait Session: Send + Sync {
 
 Hosts call adapters only through `connector_sdk::host`, which validates settings before connecting, refuses undeclared operations, checks input and output against the schemas, cuts a call off at the deadline or on cancellation, never gives a public-only connector private egress, and closes a session even after a cancelled call. Retry, backoff and circuit breaking will wrap the same calls (M5); adapters do not implement them.
 
-Writes: the host refuses every `kind: "write"` operation. Enabling them needs a connection policy, `device.command.write`, an environment that permits it and an approval. The adapter never decides authorization.
+Writes (`kind: "write"`) are decided by the host, never by the adapter:
+
+- **devices** (`category: industrial`): always refused. Enabling them needs a connection policy, `device.command.write`, an environment that permits it and an approval;
+- **everything else**, for example creating a ticket over REST: refused unless the connection was opened for writes (`OpCtx.writes`, denied by default).
 
 ## Error taxonomy (shared)
 
 `network`, `dns`, `tls`, `authentication`, `authorization`, `protocol`, `schema`, `timeout`, `unsupported_operation`, `rate_limited`, `internal`. Each error carries `retryable`, an optional remote status code and a message that is fixed text in the code, so it cannot carry a secret, a URL or part of a response.
+
+## REST connector (built)
+
+`connectors/rest`. Operations: `get` (read) and `send` (write: POST, PUT, PATCH, DELETE).
+
+- Authentication: none, bearer token, basic, or an API key in a named header. Credentials over plain `http` need private egress, and then only private addresses are dialled.
+- A path is appended to the base URL and cannot leave it; dot segments, encoded separators and `..;` are refused. Redirects are not followed; answers are limited to 1 MiB.
+- `send` accepts an `idempotency_key`, sent as `Idempotency-Key`. Without one, a failed POST or PATCH is not marked retryable, because repeating it may repeat the effect; the host applies the same rule to any write it cuts off at the deadline.
+- Extra headers may not be the reserved ones or look like a credential. Secrets of six characters or more are blanked out of answers that repeat them.
 
 ## Notification provider trait
 

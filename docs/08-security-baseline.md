@@ -34,7 +34,7 @@ Each row becomes a work item with owner and evidence when its module is built. R
 - No `eval`, shell or arbitrary code node in the MVP. A later code node runs only in a WASM or separate sandbox with CPU, memory and time limits.
 - Outbound calls go through one HTTP client with SSRF protection (`net-guard`):
   - loopback, link-local, multicast, reserved, documentation and the known cloud metadata and platform addresses are always closed; IPv6 is closed unless it is global unicast or unique local, and IPv4 written as IPv6 (mapped, NAT64, 6to4) is judged as IPv4;
-  - private ranges open only for a connector whose manifest allows private egress (and, once organization policy exists, only when it agrees);
+  - private ranges open only for a connector whose manifest allows private egress (and, once organization policy exists, only when it agrees); traffic that must not cross the internet, such as credentials over plain http, is limited to private addresses;
   - names are filtered inside the resolver the connection dials from, so a later DNS answer cannot slip past; literals in the URL are checked before the request;
   - redirects are returned, not followed; no proxy is used; credentials in a URL are refused; the response size is capped.
   An operator can open single addresses. Adapters that are not HTTP (Modbus, databases) must check the same guard before they dial.
