@@ -67,17 +67,25 @@ def run(steps, work, out, source=None):
 
 
 def place(trees):
-    """Rows of five, each row as tall as its tallest frame."""
+    """Rows of five, each row as tall as its tallest frame. A frame that hugs its content has no known
+    height, so those come last, where they have nothing below them."""
+    hug = [tree for tree in trees if tree["props"].get("sizingV") == "hug"]
+    fixed = [tree for tree in trees if tree not in hug]
     y = 0
-    for start in range(0, len(trees), COLUMNS):
-        row = trees[start:start + COLUMNS]
+    for start in range(0, len(fixed), COLUMNS):
+        row = fixed[start:start + COLUMNS]
         for column, tree in enumerate(row):
             tree["x"], tree["y"] = column * (W + 160), y
         y += max(tree.get("height", H) for tree in row) + 240
+    for column, tree in enumerate(hug):
+        tree["x"], tree["y"] = column * (W + 160), y
 
 
 def main():
     only = set(sys.argv[1:])  # screen keys to export, for a quick look while editing
+    unknown = only - {spec[0] for spec in screens.ALL}
+    if unknown:
+        sys.exit(f"unknown screen keys: {', '.join(sorted(unknown))}")
     exports = HERE / "exports"
     exports.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:

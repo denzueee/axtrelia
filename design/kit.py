@@ -467,7 +467,9 @@ def mark(size=30, fill="accent/default", ink="text/on-accent"):
 
 
 def wordmark(color="text/primary", size=30, link=None):
-    return row([mark(size), text("Axtrelia", "subtitle", color, "bold", px=size * 0.62)], name="Logo", gap=10,
+    on_bar = color.startswith("nav/")
+    logo = mark(size, "nav/accent", "nav/bg") if on_bar else mark(size)
+    return row([logo, text("Axtrelia", "subtitle", color, "bold", px=size * 0.62)], name="Logo", gap=10,
                link=link)
 
 
@@ -486,9 +488,10 @@ def sidebar(active, h):
     inner = SIDEBAR - 28
     org = row([avatar("DI", 34, "nav/bg", "nav/accent"),
                col([text("Demo Industries", "label", "nav/text-strong", "semibold"),
-                    text("Plant North", "caption", "nav/text")], gap=1),
+                    text("Plant North", "caption", "nav/text"),
+                    text("Cooling loop", "caption", "nav/text-strong", "semibold")], gap=1),
                spacer(), icon("chevron", 16, "nav/text")],
-              name="Organization switcher", w=inner, h=52, gap=10, pad=[0, 10, 0, 10], fill="nav/active", radius=12)
+              name="Organization switcher", w=inner, h=70, gap=10, pad=[0, 10, 0, 10], fill="nav/active", radius=12)
     groups = []
     for title, entries in MENU:
         items = [row([text(title, "caption", "nav/text", "semibold", letterSpacing="8%")], pad=[0, 0, 4, 12])]
@@ -497,8 +500,8 @@ def sidebar(active, h):
             parts = [icon(ic, 18, "nav/accent" if on else "nav/text"),
                      text(label, "body", "nav/text-strong" if on else "nav/text", "semibold" if on else "medium")]
             if label == "Alerts":
-                parts += [spacer(), row([text("2", "caption", "text/on-accent", "bold")], w=22, h=18,
-                                        main="center", fill="accent/default", radius=PILL)]
+                parts += [spacer(), row([text("2", "caption", "nav/bg", "bold")], w=22, h=18,
+                                        main="center", fill="nav/accent", radius=PILL)]
             items.append(row(parts, name=f"Nav/{label}", w=inner, h=36, gap=12, pad=[0, 12, 0, 12],
                              fill="nav/active" if on else None, radius=CONTROL, link=target))
         groups.append(col(items, name=title.title(), gap=2))

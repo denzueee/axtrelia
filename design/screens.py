@@ -79,7 +79,7 @@ def landing():
         text("Axtrelia connects industrial devices to the tools your team already uses. Draw the decision once, "
              "and every alert, ticket and message follows, with a record of each step.", "subtitle", "nav/text",
              w=640, align="center", px=18, lineHeight="160%"),
-        row([button("Get started", "primary", "onboarding", big=True),
+        row([button("Get started", "secondary", "onboarding", big=True),
              button("See the product", "nav", "dashboard", "arrow", big=True)], gap=12),
         frame("Gap", direction="horizontal", w=10, h=20),
         preview_window(),
@@ -301,20 +301,21 @@ def onboarding():
     header = row([wordmark(link="landing"), spacer(), text("Signed in as ada@demo-industries.example", "label",
                                                            "text/muted"), button("Sign out", "ghost", "signin")],
                  name="Header", w=W, h=72, gap=16, pad=[0, 40, 0, 40], fill="bg/surface", stroke="border/default")
-    steps = col([step("1", "Organization", "Who this is for", "on"), step("2", "Workspace", "A site or a team", ""),
+    steps = col([step("1", "Organization", "Who this is for", "on"), step("2", "Workspace and project", "A site, then a system", ""),
                  step("3", "First connection", "Something to watch", "")], name="Steps", w=240, gap=28)
     form = card("Organization form", [
         text("Name your organization", "title", weight="bold"),
         text("Everything you connect belongs to it. No one outside it can see it.", "body", "text/muted"),
         field("Organization name", "Demo Industries", 520, ic="building"),
         field("First workspace", "Plant North", 520, hint="Usually a site, a building or a team."),
+        field("First project", "Cooling loop", 520, hint="One system or line you want to watch."),
         field("Time zone", "Asia/Jakarta (UTC+7)", 520, select=True),
         row([spacer(), button("Create organization", "primary", "connections", "arrow", big=True)], w=520),
     ], w=584, pad=32, gap=18, lift=True)
     tip = card("What happens next", [
         text("What happens next", "subtitle", weight="bold"),
         *[row([icon("check", 16, "status/ok"), text(t, "label", w=220)], gap=10, cross="min")
-          for t in ("You become the organization owner", "A staging and a production environment are created",
+          for t in ("You become the organization owner", "The project gets a staging and a production environment",
                     "You can invite people and give them roles")],
     ], w=300, fill="bg/subtle")
     return frame("04 Create organization", [header, row([steps, form, tip], gap=40, pad=[56, 40, 40, 80],
@@ -734,14 +735,14 @@ def deployments():
         environment("Development", "v4", "info", "Draft", "Edited 10 minutes ago by Ada.",
                     [button("Promote to staging", "secondary")]), arrow(),
         environment("Staging", "v3", "ok", "Running", "Since 12 Dec 09:14. 41 runs today.",
-                    [button("Request production", "primary"), button("Roll back", "ghost")]), arrow(),
+                    [button("Roll back", "secondary")]), arrow(),
         environment("Production", "v2", "ok", "Running", "Since 3 Dec. 1,204 runs, 2 failed.",
                     [button("History", "secondary")]),
     ], w=CONTENT, gap=14)
     approval = card("Approval", [
         row([tile("shield", 40, "status/warn", "status/warn-subtle"),
              col([text("v3 waits for approval to run in production", "body", weight="bold"),
-                  text("Requested by Ada Rivera, 20 minutes ago. The requester cannot approve it.", "label",
+                  text("Requested by Agus Wijaya, 20 minutes ago. A second person has to approve.", "label",
                        "text/muted")], gap=3), spacer(), button("View changes"), button("Reject", "danger"),
              button("Approve", "primary", ic="check")], w=CONTENT - 40, gap=14),
     ], w=CONTENT)
@@ -895,6 +896,8 @@ def members():
          badge("Active", "ok"), text("···", "body", "text/muted", "bold")],
         [person("SP", "Sari Putri", "sari@demo-industries.example"), "Security administrator", "Everything",
          badge("Active", "ok"), text("···", "body", "text/muted", "bold")],
+        [person("AW", "Agus Wijaya", "agus@demo-industries.example"), "Project administrator", "Cooling loop",
+         badge("Active", "ok"), text("···", "body", "text/muted", "bold")],
         [person("BS", "Budi Santoso", "budi@demo-industries.example"), "Integration developer", "Plant North",
          badge("Active", "ok"), text("···", "body", "text/muted", "bold")],
         [person("DW", "Dewi Wulandari", "dewi@demo-industries.example"), "Operator", "Cooling loop",
@@ -915,9 +918,9 @@ def members():
         text("Nobody can give access they do not have, or change their own.", "caption", "text/muted", w=328),
     ], w=368, gap=8)
     return app("17 Members", "Members", ["Demo Industries", "Members"], [
-        heading("Members and roles", "5 people. Access is granted per organization, workspace or project.",
+        heading("Members and roles", "6 people. Access is granted per organization, workspace or project.",
                 [button("Manage roles"), button("Add member", "primary", ic="plus")]),
-        row([col([row([chip("All 5", True), chip("Active 4"), chip("Suspended 1")], gap=8), listing], gap=12), role],
+        row([col([row([chip("All 6", True), chip("Active 5"), chip("Suspended 1")], gap=8), listing], gap=12), role],
             gap=16, cross="min"),
     ])
 
@@ -956,7 +959,7 @@ def settings():
         row([spacer(), button("Save changes", "primary")], w=520),
     ], w=560, gap=14)
     environments = card("Environments", [
-        card_head("Environments", 520, button("Add", "secondary", ic="plus")),
+        card_head("Environments", 520, button("Add", "secondary", ic="plus"), "Of the project Cooling loop"),
         *[row([circle(f"status/{tone}", 9), text(n, "label", weight="semibold"), spacer(),
                text(rule, "caption", "text/muted")], w=520, h=40, gap=10)
           for n, rule, tone in (("Development", "Anyone who can build", "info"), ("Staging", "Developers", "warn"),
@@ -968,7 +971,7 @@ def settings():
         button("Delete organization", "danger"),
     ], w=560, stroke="status/danger")
     return app("19 Settings", "Settings", ["Demo Industries", "Settings"], [
-        heading("Settings", "Organization-wide choices"),
+        heading("Settings", "The organization, and the environments of the current project"),
         row([menu, col([general, environments, danger], gap=16)], gap=24, cross="min"),
     ], h=1040)
 

@@ -29,6 +29,11 @@ PAIRS += [
     ("nav/text-strong", "nav/active", 4.5),
     ("nav/text-strong", "nav/bg", 4.5),
     ("nav/accent", "nav/bg", 4.5),
+    ("nav/text", "nav/active", 4.5),
+    ("nav/accent", "nav/active", 4.5),
+    ("status/ok", "bg/surface", 4.5),
+    ("status/warn", "bg/surface", 4.5),
+    ("status/danger", "accent/subtle", 4.5),
 ]
 PAIRS += [(f"status/{tone}", f"status/{tone}-subtle", 4.5) for tone in ("ok", "warn", "danger", "info")]
 

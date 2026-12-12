@@ -10,6 +10,7 @@ import pathlib
 import re
 import sys
 
+import build
 import kit
 import screens
 
@@ -60,11 +61,22 @@ def overflow(node, where):
         yield from overflow(child, f"{where}/{child['name']}")
 
 
+def overlaps(trees):
+    """Frames that share canvas space. A hug frame may grow to any height."""
+    build.place(list(trees.values()))
+    boxes = [(key, t["x"], t["y"], float("inf") if t["props"].get("sizingV") == "hug" else t["height"])
+             for key, t in trees.items()]
+    for i, (first, x1, y1, h1) in enumerate(boxes):
+        for second, x2, y2, h2 in boxes[i + 1:]:
+            if abs(x1 - x2) < kit.W and y1 < y2 + h2 and y2 < y1 + h1:
+                yield f"{first} and {second} overlap on the canvas"
+
+
 def failures():
     keys = [key for key, _, _, _ in screens.ALL]
     if len(set(keys)) != len(keys):
         yield "screen keys are not unique"
-    trees = {key: build() for key, _, build, _ in screens.ALL}
+    trees = {key: make() for key, _, make, _ in screens.ALL}
     variants = {key for key, _, _, mode in screens.ALL if mode != "light"}
 
     links = {}
@@ -73,6 +85,8 @@ def failures():
         for target in sorted(links[key] - set(keys)):
             yield f"{key}: link to unknown screen {target!r}"
         yield from overflow(tree, key)
+
+    yield from overlaps(trees)
 
     for _, entries in kit.MENU:
         for label, _, target in entries:

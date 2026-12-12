@@ -7,7 +7,7 @@ The mockup draws the product as it is meant to be, which is more than the backen
 ## Rules for all screens
 
 - **The server decides.** Hide or disable controls the caller lacks permission for, but never treat that as protection. A `403` must still be handled.
-- **Tenant context** is the organization and workspace shown at the top of the sidebar on every signed-in screen.
+- **Tenant context** is the organization, workspace and project shown at the top of the sidebar on every signed-in screen. The switcher there changes all three.
 - **Environment switcher** in the top bar is always visible and always labelled. Production is red, so a change is never made there by mistake.
 - **Status is never colour alone.** Every badge carries a word, and every chart with two colours has a legend.
 - **Show the data, not only its health.** A device shows its value, trend and limit. A run shows its steps and timing. A workflow shows its shape.
@@ -31,7 +31,7 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 | 01 | [Landing](../design/exports/01-landing.png) | `/` | none | none |
 | 02 | [Sign in](../design/exports/02-sign-in.png) | `/sign-in` | none | redirect to the identity provider |
 | 03 | [Identity provider](../design/exports/03-identity-provider.png) | the provider's own | none | not ours; drawn to show where the password goes |
-| 04 | [Create organization](../design/exports/04-create-organization.png) | `/welcome` | signed in | `GET /me`, `POST /organizations`, `POST .../workspaces` |
+| 04 | [Create organization](../design/exports/04-create-organization.png) | `/welcome` | signed in | built: `GET /me`, `POST /organizations`, `POST .../workspaces`, `.../projects`, then `.../environments` for staging and production |
 
 ### Monitor
 
@@ -58,7 +58,7 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 |---|---|---|---|---|
 | 11 | [Runs](../design/exports/11-runs.png) | `/projects/{project}/runs` | not decided, see below | `GET /executions` |
 | 12 | [Run](../design/exports/12-run.png) | `/projects/{project}/runs/{run}` | not decided, see below | `GET /executions/{run}` |
-| 13 | [Deployments](../design/exports/13-deployments.png) | `/projects/{project}/deployments` | `deployment.create`, `workflow.approve`, `deployment.rollback` | `POST /deployments`, `.../approve`, `.../rollback` |
+| 13 | [Deployments](../design/exports/13-deployments.png) | `/projects/{project}/deployments` | `deployment.create`, `deployment.promote` to request production, `workflow.approve`, `deployment.rollback` | `POST /deployments`, `.../approve`, `.../rollback` |
 
 ### Govern
 
@@ -66,7 +66,7 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 |---|---|---|---|---|
 | 17 | [Members](../design/exports/17-members.png) | `/members` | `organization.manage` | built: `GET`, `POST /organizations/{org}/members`, status and role binding calls |
 | 18 | [Audit log](../design/exports/18-audit-log.png) | `/audit` | `audit.view` | `GET /audit-events` |
-| 19 | [Settings](../design/exports/19-settings.png) | `/settings` | `organization.manage` | built: environments; planned: rename and delete |
+| 19 | [Settings](../design/exports/19-settings.png) | `/settings` | `organization.manage`; `project.manage` for environments | built: `GET`, `POST /organizations/{org}/projects/{project}/environments`; planned: rename and delete |
 
 ## Themes
 
@@ -80,7 +80,7 @@ Light is the default and [dark](../design/exports/20-dashboard-dark.png) follows
 
 **Devices.** Read-only. There is no control that writes to equipment.
 
-**New connection.** The form fields come from the connector manifest (05), not from hand-written screens. "Test connection" sends the unsaved settings, stores nothing, and shows each step with its result and duration. Save stays available after a failed test, with a warning.
+**New connection.** The form fields come from the connector manifest (05), not from hand-written screens. The name and "Allow writes" are on every connection, whatever its connector. "Test connection" sends the unsaved settings, stores nothing, and shows each step with its result and duration. Save stays available after a failed test, with a warning.
 
 **Workflow designer.** Editing creates a draft version; the running version does not change. Deploying to production asks for approval. Leaving with unsaved changes asks first.
 
@@ -90,7 +90,7 @@ Light is the default and [dark](../design/exports/20-dashboard-dark.png) follows
 
 **Alerts.** Acknowledge and resolve are audited. A resolved alert has no actions.
 
-**Deployments.** The person who requests a production deployment cannot approve it.
+**Deployments.** The person who requests a production deployment cannot approve it, so their Approve button is unavailable. While a request waits, no second one is offered.
 
 ## Gaps found while drawing
 
@@ -100,4 +100,4 @@ Light is the default and [dark](../design/exports/20-dashboard-dark.png) follows
 
 ## Not designed yet
 
-Narrow layouts, the loading, empty and error states, role editing, invitations, and the alert rule editor.
+Narrow layouts, the loading, empty and error states, the switcher menu and creating further projects, role editing, invitations, and the alert rule editor.
