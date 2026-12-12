@@ -55,19 +55,18 @@ axtrelia/
       connectors/modbus-tcp/  connectors/rest/  connectors/postgres/  connectors/graphql/
       providers/telegram/  providers/discord/  providers/smtp/  providers/webhook/
     migrations/
-  frontend/
-    apps/web/               shell, routes
-    packages/design-system/ tokens and components
-    packages/api-client/    generated from OpenAPI
-    packages/schema-form/   JSON Schema form renderer
-    packages/workflow-canvas/
-    features/<domain>/      one folder per domain, no cross-feature imports
+  web/                      React app, one package (see 11)
+    src/lib/                API client, sign-in, schema forms; no React components
+    src/components/         shared pieces
+    src/pages/              one file per screen
+    e2e/                    browser tests of the whole system
+  design/                   tokens and mockup
   contracts/                openapi.json, JSON Schemas, WIT files (if WASM)
   infra/                    compose files, deploy manifests
   docs/
 ```
 
-`[rec]` Build one small design system in `packages/design-system` on top of an accessible headless component library, with tokens defined once and consumed by both the app and the design tool.
+The web app is one package until a second consumer exists. Tokens are defined once, in `design/tokens.json`, and consumed by both the app (at build time) and the mockup. `[rec]` Add an accessible headless component library when a control needs more than the native element gives.
 
 ## Connector and provider registration
 

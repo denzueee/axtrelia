@@ -64,3 +64,4 @@ Format: context, decision, alternatives, consequences, status. Status: **accepte
 ## ADR-012 API and frontend contracts
 - Decision: OpenAPI generated from Rust handlers; TypeScript client generated from it; forms for connectors and providers rendered from their JSON Schemas. Frontend: Vite, React Router, TanStack Query, React Hook Form with Zod where hand-written, React Flow for the canvas `[rec]`. Zustand only if shared client state appears.
 - Consequences: no manually duplicated DTOs. The schema-form package is the only place that interprets JSON Schema.
+- Built so far (M3): Vite, React, React Router and `oidc-client-ts`. No OpenAPI document exists yet, so `web/src/lib` declares the response types by hand; generating them replaces that code. TanStack Query and React Hook Form are left out until a screen needs more than one small loader and one form built from a schema. `web/src/lib/schema.ts` is the only place that interprets JSON Schema.
