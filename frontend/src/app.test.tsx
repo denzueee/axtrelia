@@ -1459,3 +1459,242 @@ describe("workflow designer", () => {
     expect(saved(writes).nodes.only).toMatchObject({ channel: "Night shift" });
   });
 });
+
+describe("runtimes", () => {
+  const STAGING = "/o/org_1/p/prj_1/e/env_1/runtimes";
+  const API = "/organizations/org_1/projects/prj_1/environments/env_1/runtimes";
+  const runtime = (
+    id: string,
+    change: Partial<FakeData["runtimes"][number]> = {},
+  ): FakeData["runtimes"][number] => ({
+    id,
+    environment_id: "env_1",
+    name: `Runtime ${id}`,
+    poll_seconds: 30,
+    status: "active",
+    enrolled_at: "2026-01-01T00:00:00Z",
+    last_seen_at: new Date().toISOString(),
+    bundle_sequence: 1766000000000000,
+    buffered: 0,
+    dropped: 0,
+    created_at: "2026-01-01T00:00:00Z",
+    ...change,
+  });
+  const data = (...runtimes: FakeData["runtimes"]): Partial<FakeData> => ({
+    ...seeded(),
+    runtimes,
+  });
+  const card = async (name: string) => within(await screen.findByRole("listitem", { name }));
+
+  test("leads from the sidebar and starts empty", async () => {
+    const { user } = open(BASE);
+    await user.click(await screen.findByRole("link", { name: "Runtimes" }));
+    await screen.findByText("No runtimes in Staging yet");
+    expect(path()).toBe(STAGING);
+    expect(await button("Add the first runtime")).toBeTruthy();
+  });
+
+  test("adds a runtime and shows the enrolment command once", async () => {
+    const { user, writes } = open(STAGING);
+    await user.click(await button("Add the first runtime"));
+    await user.type(await input("Name"), "  Boiler room ");
+    await user.click(await button("Add the runtime"));
+
+    const enrol = within(await screen.findByRole("region", { name: "Enrol Boiler room" }));
+    expect(writes()).toEqual([
+      { method: "POST", path: API, body: { name: "Boiler room", poll_seconds: 30 } },
+    ]);
+    const command = enrol.getByLabelText("Enrolment command").textContent ?? "";
+    expect(command).toContain("axtrelia-edge enrol --control ");
+    expect(command).toContain(window.location.origin);
+    expect(command).toContain("--token axe1.org_1.rtm_1.secret-rtm_1");
+    expect(enrol.getByText(/works once and for 24 hours/)).toBeTruthy();
+
+    // The runtime is in the list, waiting for the device.
+    const listed = await card("Boiler room");
+    expect(listed.getByText("Waiting for enrolment")).toBeTruthy();
+
+    await user.click(enrol.getByRole("button", { name: "Copy the command" }));
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(await navigator.clipboard.readText()).toBe(command);
+
+    // Done: the token is gone from the screen, and nothing keeps it.
+    await user.click(enrol.getByRole("button", { name: "I have enrolled it" }));
+    expect(screen.queryByText(/secret-rtm_1/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Enrol Boiler room" })).toBeNull();
+  });
+
+  test("will not add a runtime with no name or a silly interval", async () => {
+    const { user, writes } = open(STAGING);
+    await user.click(await button("Add the first runtime"));
+    const add = (await button("Add the runtime")) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    await user.type(await input("Name"), "Gate");
+    expect(add.disabled).toBe(false);
+    const seconds = await input("Read every (seconds)");
+    for (const bad of ["4", "3601", "abc", "1.5", ""]) {
+      await user.clear(seconds);
+      if (bad) await user.type(seconds, bad);
+      expect(add.disabled, bad).toBe(true);
+    }
+    await user.clear(seconds);
+    await user.type(seconds, "5");
+    expect(add.disabled).toBe(false);
+    await user.click(add);
+    await screen.findByRole("region", { name: "Enrol Gate" });
+    expect(writes()[0]?.body).toEqual({ name: "Gate", poll_seconds: 5 });
+  });
+
+  test("says when the name is taken and keeps the form", async () => {
+    const { user } = open(STAGING, data(runtime("rtm_1", { name: "Gate" })));
+    await user.click(await button("Add a runtime"));
+    await user.type(await input("Name"), "Gate");
+    await user.click(await button("Add the runtime"));
+    expect(await screen.findByText(/already used/)).toBeTruthy();
+    expect(((await input("Name")) as HTMLInputElement).value).toBe("Gate");
+    expect(screen.queryByRole("region", { name: /Enrol/ })).toBeNull();
+  });
+
+  test("the form can be cancelled", async () => {
+    const { user, writes } = open(STAGING, data(runtime("rtm_1")));
+    await user.click(await button("Add a runtime"));
+    await user.click(await button("Cancel"));
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(await button("Add a runtime")).toBeTruthy();
+    expect(writes()).toEqual([]);
+  });
+
+  test("tells online, offline, waiting and revoked apart", async () => {
+    open(
+      STAGING,
+      data(
+        runtime("rtm_1", { name: "Fresh" }),
+        runtime("rtm_2", { name: "Silent", last_seen_at: "2026-01-01T00:00:00Z" }),
+        runtime("rtm_3", {
+          name: "New",
+          status: "pending",
+          last_seen_at: null,
+          bundle_sequence: null,
+        }),
+        runtime("rtm_4", { name: "Gone", status: "revoked" }),
+      ),
+    );
+    expect((await card("Fresh")).getByText("Online")).toBeTruthy();
+    expect((await card("Silent")).getByText("Offline")).toBeTruthy();
+    const waiting = await card("New");
+    expect(waiting.getByText("Waiting for enrolment")).toBeTruthy();
+    expect(waiting.getByText("none yet")).toBeTruthy();
+    const gone = await card("Gone");
+    expect(gone.getByText("Revoked")).toBeTruthy();
+    expect(gone.queryByRole("button", { name: "Revoke" })).toBeNull();
+  });
+
+  test("shows what a runtime holds, and warns when it had to drop readings", async () => {
+    open(
+      STAGING,
+      data(
+        runtime("rtm_1", { name: "Calm", buffered: 4 }),
+        runtime("rtm_2", { name: "Cut off", buffered: 10000, dropped: 250 }),
+      ),
+    );
+    const calm = await card("Calm");
+    expect(calm.getByText("Reads every 30 seconds")).toBeTruthy();
+    expect(calm.getByText("4")).toBeTruthy();
+    expect(calm.queryByRole("note")).toBeNull();
+    const cut = await card("Cut off");
+    expect(cut.getByText("250")).toBeTruthy();
+    expect(cut.getByRole("note").textContent).toMatch(/oldest readings were let go/);
+  });
+
+  test("shows the recent readings of a runtime", async () => {
+    const { user, api } = open(STAGING, data(runtime("rtm_1", { name: "Gate" })));
+    api.data.runtimeReadings.push(
+      {
+        runtime_id: "rtm_1",
+        key: "a",
+        data_point: "Supply temperature",
+        value: 24.5,
+        occurred_at: "2026-01-01T10:00:02Z",
+        received_at: "2026-01-01T10:00:03Z",
+      },
+      {
+        runtime_id: "rtm_1",
+        key: "b",
+        data_point: "Starts",
+        value: 77,
+        occurred_at: "2026-01-01T10:00:01Z",
+        received_at: "2026-01-01T10:00:03Z",
+      },
+      {
+        runtime_id: "rtm_other",
+        key: "c",
+        data_point: "Not mine",
+        value: 1,
+        occurred_at: "2026-01-01T10:00:00Z",
+        received_at: "2026-01-01T10:00:03Z",
+      },
+    );
+    const gate = await card("Gate");
+    await user.click(gate.getByRole("button", { name: "Recent readings" }));
+    const table = await gate.findByRole("table", { name: "Recent readings from Gate" });
+    expect(within(table).getByRole("row", { name: /Supply temperature 24.5/ })).toBeTruthy();
+    expect(within(table).getByRole("row", { name: /Starts 77/ })).toBeTruthy();
+    expect(within(table).queryByText("Not mine")).toBeNull();
+    expect(gate.getByRole("button", { name: "Refresh readings" })).toBeTruthy();
+  });
+
+  test("says so when a runtime has sent nothing", async () => {
+    const { user } = open(STAGING, data(runtime("rtm_1", { name: "Gate" })));
+    const gate = await card("Gate");
+    await user.click(gate.getByRole("button", { name: "Recent readings" }));
+    expect(await gate.findByText("Gate has not sent any readings yet.")).toBeTruthy();
+  });
+
+  test("revoking asks twice and can be dropped", async () => {
+    const { user, writes } = open(STAGING, data(runtime("rtm_1", { name: "Gate" })));
+    const gate = await card("Gate");
+    await user.click(gate.getByRole("button", { name: "Revoke" }));
+    expect(gate.getByText(/Revoke Gate\?/)).toBeTruthy();
+    await user.click(gate.getByRole("button", { name: "Keep it" }));
+    expect(writes()).toEqual([]);
+
+    await user.click(gate.getByRole("button", { name: "Revoke" }));
+    await user.click(gate.getByRole("button", { name: "Revoke it" }));
+    await waitFor(() => expect(gate.getByText("Revoked")).toBeTruthy());
+    expect(writes()).toEqual([{ method: "POST", path: `${API}/rtm_1/revoke`, body: {} }]);
+    expect(gate.queryByRole("button", { name: "Revoke" })).toBeNull();
+  });
+
+  test("shows a refused revoke instead of pretending", async () => {
+    const { user, api } = open(STAGING, data(runtime("rtm_1", { name: "Gate" })));
+    api.failNext(
+      "POST",
+      "/revoke",
+      new ApiError(403, "PERMISSION_DENIED", "You may not do that.", [], "req_test"),
+    );
+    const gate = await card("Gate");
+    await user.click(gate.getByRole("button", { name: "Revoke" }));
+    await user.click(gate.getByRole("button", { name: "Revoke it" }));
+    expect(await gate.findByText(/may not do that/i)).toBeTruthy();
+    expect(gate.getByText("Online")).toBeTruthy();
+  });
+
+  test("refreshes on request and keeps the list while it does", async () => {
+    const { user, api } = open(STAGING, data(runtime("rtm_1", { name: "Gate" })));
+    await card("Gate");
+    const reads = () => api.calls.filter((c) => c.method === "GET" && c.path === API).length;
+    const before = reads();
+    api.hear("rtm_1", { buffered: 12 });
+    await user.click(await button("Refresh"));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect((await card("Gate")).getByText("12")).toBeTruthy();
+  });
+
+  test("keeps the section when the environment changes", async () => {
+    const { user } = open(STAGING, data());
+    await screen.findByText("No runtimes in Staging yet");
+    await user.selectOptions(await screen.findByLabelText("Environment"), "Production");
+    await screen.findByText("No runtimes in Production yet");
+    expect(path()).toBe("/o/org_1/p/prj_1/e/env_2/runtimes");
+  });
+});

@@ -3,6 +3,7 @@ import { type Api, ApiError } from "./lib/api.ts";
 import type { Connection, Manifest, TestResult } from "./lib/connections.ts";
 import type { Asset, DataPoint, Reading } from "./lib/devices.ts";
 import type { Deployment, Version } from "./lib/deployments.ts";
+import type { Runtime, StoredReading } from "./lib/runtimes.ts";
 import type { Delivery } from "./lib/notifications.ts";
 import { type ExecutionDetail, type Workflow, outline } from "./lib/workflows.ts";
 import type { Environment, Organization, Project, Workspace } from "./lib/tenant.ts";
@@ -30,6 +31,9 @@ export interface FakeData {
   deliveries: (Delivery & { environment: string })[];
   versions: (Version & { project: string })[];
   deployments: Deployment[];
+  runtimes: Runtime[];
+  /** What runtimes sent, newest first. */
+  runtimeReadings: (StoredReading & { runtime_id: string })[];
 }
 
 export interface Call {
@@ -64,6 +68,8 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     deliveries: [],
     versions: [],
     deployments: [],
+    runtimes: [],
+    runtimeReadings: [],
     ...structuredClone(initial),
     manifests: initial.manifests ?? [rest],
   };
@@ -321,6 +327,64 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     };
   }
 
+  /** Runtimes of an environment: made with a token that shows once, revoked, and what they sent. */
+  function runtimesOf(
+    environment: string,
+    method: string,
+    parts: string[],
+    input: Record<string, unknown>,
+  ) {
+    const [id, rawAction] = parts;
+    // The query string is not part of the route.
+    const action = rawAction?.split("?")[0];
+    const mine = data.runtimes.filter((r) => r.environment_id === environment);
+    if (!id) {
+      if (method === "GET") return mine;
+      const name = String(input.name ?? "").trim();
+      const seconds = Number(input.poll_seconds ?? 30);
+      if (seconds < 5 || seconds > 3600) {
+        throw new ApiError(
+          422,
+          "VALIDATION_FAILED",
+          "Some values are not valid.",
+          [{ field: "poll_seconds", issue: "must_be_5_to_3600" }],
+          "req_test",
+        );
+      }
+      if (mine.some((r) => r.name === name)) {
+        throw new ApiError(409, "CONFLICT", "That name is already used.", [], "req_test");
+      }
+      const created: Runtime = {
+        id: `rtm_${data.runtimes.length + 1}`,
+        environment_id: environment,
+        name,
+        poll_seconds: seconds,
+        status: "pending",
+        enrolled_at: null,
+        last_seen_at: null,
+        bundle_sequence: null,
+        buffered: 0,
+        dropped: 0,
+        created_at: "2026-01-01T00:00:00Z",
+      };
+      data.runtimes.push(created);
+      return {
+        ...created,
+        enrolment_token: `axe1.org_1.${created.id}.secret-${created.id}`,
+        enrolment_valid_hours: 24,
+      };
+    }
+    const found = mine.find((r) => r.id === id) ?? fail();
+    if (action === "revoke") {
+      found.status = "revoked";
+      return found;
+    }
+    if (action === "readings") {
+      return data.runtimeReadings.filter((r) => r.runtime_id === id);
+    }
+    throw notFound();
+  }
+
   /** Runs and the executions list of an environment. */
   function runsOf(
     environment: string,
@@ -499,6 +563,7 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     if (collection === "workflows" || collection === "executions") {
       return runsOf(environment, method, parts.slice(6), input);
     }
+    if (collection === "runtimes") return runtimesOf(environment, method, parts.slice(7), input);
     if (collection === "deployments")
       return deploymentsOf(environment, method, parts.slice(7), input);
     if (collection === "deliveries" || collection === "notifications") {
@@ -579,6 +644,11 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     /** Who the next deployment requests come from: usr_1 is the person at the screen. */
     requestsFrom(subject: string) {
       requester = subject;
+    },
+    /** A runtime enrols and reports, as the device would. */
+    hear(runtime: string, change: Partial<Runtime>) {
+      const found = data.runtimes.find((r) => r.id === runtime) ?? fail();
+      Object.assign(found, change);
     },
     /** How the next runs end. */
     answerRuns(next: "running" | "succeeded" | "failed") {
