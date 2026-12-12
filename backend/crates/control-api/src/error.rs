@@ -62,9 +62,7 @@ impl From<tenancy::TenancyError> for ApiError {
         use tenancy::TenancyError;
         Self(match error {
             TenancyError::NotFound => AppError::NotFound,
-            TenancyError::Conflict => {
-                AppError::Conflict("a record with this name already exists".into())
-            }
+            TenancyError::Conflict => AppError::Conflict("it already exists".into()),
             TenancyError::Forbidden => AppError::PermissionDenied,
             TenancyError::Database(e) => database_error(e),
         })

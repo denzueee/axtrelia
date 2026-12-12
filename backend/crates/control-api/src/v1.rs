@@ -1,8 +1,10 @@
 //! Version 1 of the public API. Every route is declared in [`api`] together with the access
 //! it requires.
 
+mod members;
+
 use authz::EnvironmentKind;
-use authz::permissions::{PROJECT_CREATE, PROJECT_MANAGE, WORKSPACE_CREATE};
+use authz::permissions::{ORGANIZATION_MANAGE, PROJECT_CREATE, PROJECT_MANAGE, WORKSPACE_CREATE};
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -11,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use shared_infra::db::{RlsContext, begin};
 use shared_kernel::{AppError, OrganizationId, ProjectId, TenantContext, WorkspaceId};
-use tenancy::memberships::{self, MembershipStatus};
+use tenancy::memberships;
 use tenancy::{Actor, hierarchy, organizations, resources};
 
 use crate::access::{Access, ApiRouter, Tenant, Verb};
@@ -20,6 +22,10 @@ use crate::error::{ApiError, current_request_id, ok};
 use crate::http::AppState;
 use crate::input::{ApiJson, clean_name};
 
+const MEMBERS: &str = "/organizations/{org}/members";
+const MEMBER_STATUS: &str = "/organizations/{org}/members/{member}/status";
+const BINDINGS: &str = "/organizations/{org}/members/{member}/role-bindings";
+const BINDING: &str = "/organizations/{org}/members/{member}/role-bindings/{binding}";
 const WORKSPACES: &str = "/organizations/{org}/workspaces";
 const PROJECTS: &str = "/organizations/{org}/workspaces/{ws}/projects";
 const ENVIRONMENTS: &str = "/organizations/{org}/projects/{project}/environments";
@@ -27,12 +33,19 @@ const ENVIRONMENTS: &str = "/organizations/{org}/projects/{project}/environments
 /// The declaration of every endpoint. Adding one here is the only way to add one.
 pub fn api(state: AppState) -> ApiRouter {
     use Access::{Member, Requires, SignedIn};
-    use Verb::{Get, Post};
+    use Verb::{Delete, Get, Post};
+
+    let manage = Requires(ORGANIZATION_MANAGE);
 
     ApiRouter::new(state)
         .endpoint(Get, "/me", SignedIn, me)
         .endpoint(Post, "/organizations", SignedIn, create_organization)
         .endpoint(Get, "/organizations/{org}", Member, get_organization)
+        .endpoint(Get, MEMBERS, manage, members::list)
+        .endpoint(Post, MEMBERS, manage, members::add)
+        .endpoint(Post, MEMBER_STATUS, manage, members::set_status)
+        .endpoint(Post, BINDINGS, manage, members::grant)
+        .endpoint(Delete, BINDING, manage, members::revoke)
         .endpoint(Get, WORKSPACES, Member, list_workspaces)
         .endpoint(
             Post,
@@ -66,13 +79,6 @@ struct NewEnvironment {
     kind: String,
 }
 
-fn status_name(status: MembershipStatus) -> &'static str {
-    match status {
-        MembershipStatus::Active => "active",
-        MembershipStatus::Suspended => "suspended",
-    }
-}
-
 /// The caller and the organizations it belongs to. This is how a client learns which
 /// organization ids it may work in.
 async fn me(State(state): State<AppState>, caller: Caller) -> Result<impl IntoResponse, ApiError> {
@@ -86,7 +92,7 @@ async fn me(State(state): State<AppState>, caller: Caller) -> Result<impl IntoRe
             json!({
                 "id": m.id.public(),
                 "organization_id": m.organization_id.public(),
-                "status": status_name(m.status),
+                "status": m.status.as_str(),
             })
         })
         .collect();

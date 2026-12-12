@@ -46,6 +46,7 @@ pub enum Access {
 pub enum Verb {
     Get,
     Post,
+    Delete,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +86,7 @@ impl ApiRouter {
         let filter = match verb {
             Verb::Get => MethodFilter::GET,
             Verb::Post => MethodFilter::POST,
+            Verb::Delete => MethodFilter::DELETE,
         };
         let guard = from_fn_with_state((self.state.clone(), access), authorize);
         self.router = self
@@ -117,6 +119,11 @@ pub struct Tenant {
 }
 
 impl Tenant {
+    /// The caller's own access in this organization.
+    pub fn entitlements(&self) -> &[Entitlement] {
+        &self.entitlements
+    }
+
     fn decide(&self, permission: Permission, resource: &ResourcePath) -> Decision {
         authz::decide(
             &self.entitlements,
@@ -308,7 +315,7 @@ async fn resolve(
     Ok(tenant)
 }
 
-async fn audit_refusal(
+pub(crate) async fn audit_refusal(
     conn: &mut PgConnection,
     tenant: &Tenant,
     user: Uuid,
