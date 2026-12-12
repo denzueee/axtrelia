@@ -24,11 +24,23 @@ export const KIND_HELP: Record<Kind, string> = {
   notify: "Sends a message through a notification channel.",
 };
 
+/** What to call a node on the canvas, also when its type is missing or not one the designer knows. */
+export const kindWord = (node: Node): string =>
+  Object.hasOwn(KIND_WORD, node.type) ? KIND_WORD[node.type] : "Step";
+
 export const KINDS = Object.keys(KIND_WORD) as Kind[];
 
 /** The ways out of a node: one, or two for a decision. */
 export const slotsOf = (node: Node): Slot[] =>
-  node.type === "condition" ? ["then", "else"] : ["next"];
+  !isNode(node) ? [] : node.type === "condition" ? ["then", "else"] : ["next"];
+
+/** A definition typed by hand may hold anything where a node should be. */
+export const isNode = (value: unknown): value is Node =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Own keys only: a node may not be found under `constructor` or `toString`. */
+export const has = (nodes: object | undefined, id: string): boolean =>
+  nodes !== undefined && Object.hasOwn(nodes, id);
 
 export const SLOT_WORD: Record<Slot, string> = {
   next: "Then go to",
@@ -47,7 +59,9 @@ export const OPERATORS = [
 
 /** Where a node goes through one slot, if anywhere. */
 export function target(node: Node, slot: Slot): string | undefined {
-  return (node as Record<string, unknown>)[slot] as string | undefined;
+  if (!isNode(node)) return undefined;
+  const to = (node as Record<string, unknown>)[slot];
+  return typeof to === "string" ? to : undefined;
 }
 
 /** The same node with a slot pointing at `to`, or without that slot when `to` is empty. */
@@ -87,8 +101,8 @@ const BASE: Record<Kind, string> = {
 /** `base`, or `base_2`, `base_3`… the first that no node uses. */
 export function freeId(definition: Definition, base: string): string {
   const taken = definition.nodes ?? {};
-  if (!(base in taken)) return base;
-  for (let n = 2; ; n++) if (!(`${base}_${n}` in taken)) return `${base}_${n}`;
+  if (!has(taken, base)) return base;
+  for (let n = 2; ; n++) if (!has(taken, `${base}_${n}`)) return `${base}_${n}`;
 }
 
 /** Adds a node of this kind. The first node of a workflow is where it starts. */
@@ -98,8 +112,7 @@ export function addNode(
 ): { definition: Definition; id: string } {
   const id = freeId(definition, BASE[kind]);
   const nodes = { ...definition.nodes, [id]: blank(kind) };
-  const start =
-    definition.start && definition.start in (definition.nodes ?? {}) ? definition.start : id;
+  const start = definition.start && has(definition.nodes, definition.start) ? definition.start : id;
   return { definition: { ...definition, start, nodes }, id };
 }
 
@@ -117,6 +130,40 @@ export function removeNode(definition: Definition, id: string): Definition {
   return { ...definition, start, nodes };
 }
 
+/** A node name as one segment of a JSON pointer. */
+const segment = (name: string) => name.replaceAll("~", "~0").replaceAll("/", "~1");
+
+/**
+ * Follows a rename into the values that point at the node: `{ "$ref": "/read/value" }` and
+ * `{{/read/value}}` in a message. Everything else is left as it was.
+ */
+function retarget(value: unknown, from: string, to: string): never;
+function retarget<T>(value: T, from: string, to: string): T;
+function retarget(value: unknown, from: string, to: string): unknown {
+  const old = `/${segment(from)}`;
+  const now = `/${segment(to)}`;
+  const swap = (pointer: string) =>
+    pointer === old || pointer.startsWith(`${old}/`) ? now + pointer.slice(old.length) : pointer;
+  const walk = (item: unknown): unknown => {
+    if (typeof item === "string") {
+      return item.replace(/\{\{\s*([^{}\s]*)\s*\}\}/g, (whole, pointer: string) =>
+        swap(pointer) === pointer ? whole : whole.replace(pointer, swap(pointer)),
+      );
+    }
+    if (Array.isArray(item)) return item.map(walk);
+    if (typeof item === "object" && item !== null) {
+      return Object.fromEntries(
+        Object.entries(item).map(([key, inner]) => [
+          key,
+          key === "$ref" && typeof inner === "string" ? swap(inner) : walk(inner),
+        ]),
+      );
+    }
+    return item;
+  };
+  return walk(value);
+}
+
 /** A new name for a node, in every place that names it. Refused when the name is used. */
 export function renameNode(
   definition: Definition,
@@ -124,13 +171,13 @@ export function renameNode(
   to: string,
 ): Definition | undefined {
   if (to === from) return definition;
-  if (!to || to in (definition.nodes ?? {})) return undefined;
+  if (!to || has(definition.nodes, to)) return undefined;
   const nodes: Record<string, Node> = {};
   for (const [id, node] of Object.entries(definition.nodes ?? {})) {
     let next = node;
     for (const slot of slotsOf(node))
       if (target(node, slot) === from) next = pointed(next, slot, to);
-    nodes[id === from ? to : id] = next;
+    nodes[id === from ? to : id] = retarget(next, from, to);
   }
   return { ...definition, start: definition.start === from ? to : definition.start, nodes };
 }
@@ -147,7 +194,7 @@ export function setExit(
 }
 
 export function setStart(definition: Definition, id: string): Definition {
-  return id in (definition.nodes ?? {}) ? { ...definition, start: id } : definition;
+  return has(definition.nodes, id) ? { ...definition, start: id } : definition;
 }
 
 /** Changes fields of one node; the kind cannot be changed this way. */
@@ -214,17 +261,20 @@ export interface Layout {
  * a row of their own below the rest. Never throws on a definition that does not hold together.
  */
 export function layout(definition: Definition): Layout {
-  const nodes = definition.nodes ?? {};
+  // Only what is a node is drawn; the server says what is wrong with the rest.
+  const nodes = Object.fromEntries(
+    Object.entries(definition.nodes ?? {}).filter(([, node]) => isNode(node)),
+  );
   const edges: Edge[] = [];
   for (const [from, node] of Object.entries(nodes)) {
     for (const slot of slotsOf(node)) {
       const to = target(node, slot);
-      if (to && to in nodes) edges.push({ from, to, slot });
+      if (to && has(nodes, to)) edges.push({ from, to, slot });
     }
   }
   const depth = new Map<string, number>();
   const queue: string[] = [];
-  if (definition.start in nodes) {
+  if (has(nodes, definition.start)) {
     depth.set(definition.start, 0);
     queue.push(definition.start);
   }

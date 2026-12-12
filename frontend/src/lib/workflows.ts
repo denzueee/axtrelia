@@ -140,13 +140,18 @@ function show(value: unknown): string {
  * what is there and never throws.
  */
 export function outline(definition: Definition): Row[] {
-  const nodes = definition.nodes ?? {};
+  // Only what is an object is a node; the server says what is wrong with the rest.
+  const nodes = Object.fromEntries(
+    Object.entries(definition.nodes ?? {}).filter(
+      ([, node]) => typeof node === "object" && node !== null && !Array.isArray(node),
+    ),
+  );
   const seen = new Set<string>();
   const order: string[] = [];
   const queue = [definition.start];
   while (queue.length > 0) {
     const id = queue.shift()!;
-    if (seen.has(id) || !(id in nodes)) continue;
+    if (seen.has(id) || !Object.hasOwn(nodes, id)) continue;
     seen.add(id);
     order.push(id);
     queue.push(...exits(nodes[id]!).map((exit) => exit.to));

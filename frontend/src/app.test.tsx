@@ -1347,6 +1347,55 @@ describe("workflow designer", () => {
     expect((await canvas()).getAllByText("Needs attention")).toHaveLength(1);
   });
 
+  test("takes the marks away once the workflow is edited", async () => {
+    const { user, api } = open(NEW);
+    api.failNext(
+      "POST",
+      "/workflows",
+      new ApiError(
+        422,
+        "VALIDATION_FAILED",
+        "Some values are not valid.",
+        [{ field: "definition/nodes/check/then", issue: "no_such_node" }],
+        "req_9",
+      ),
+    );
+    await user.type(await input(/^Name/), "x");
+    await user.click(await button("Save"));
+    expect((await canvas()).getAllByText("Needs attention")).toHaveLength(1);
+    await user.click(await button("Add notify"));
+    expect((await canvas()).queryByText("Needs attention")).toBeNull();
+  });
+
+  test("moves between the tabs with the arrow keys, and only the open tab is in the tab order", async () => {
+    const { user } = open(NEW);
+    const designer = await screen.findByRole("tab", { name: "Designer" });
+    const json = screen.getByRole("tab", { name: "JSON" });
+    expect(json.getAttribute("tabindex")).toBe("-1");
+    designer.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(json.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(json);
+    await user.keyboard("{ArrowLeft}");
+    expect(designer.getAttribute("aria-selected")).toBe("true");
+  });
+
+  test("draws what it can of JSON typed by hand instead of failing", async () => {
+    const { user } = open(NEW);
+    await user.click(await screen.findByRole("tab", { name: "JSON" }));
+    fireEvent.change(await input(/^Definition/), {
+      target: {
+        value: JSON.stringify({
+          start: "constructor",
+          nodes: { ok: { type: "teleport" }, bad: null },
+        }),
+      },
+    });
+    await user.click(screen.getByRole("tab", { name: "Designer" }));
+    await user.click((await canvas()).getByRole("button", { name: /^Step ok,/ }));
+    expect(await screen.findByText(/not one the designer knows/)).toBeTruthy();
+  });
+
   test("keeps JSON that is typed only while it is valid", async () => {
     const { user, writes } = open(NEW);
     await user.type(await input(/^Name/), "x");

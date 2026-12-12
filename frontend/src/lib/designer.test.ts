@@ -75,6 +75,27 @@ describe("renaming", () => {
     expect(renameNode(chain, "read", "start_here")!.start).toBe("start_here");
   });
 
+  test("follows the rename into the pointers that name the node", () => {
+    const wired = {
+      start: "read",
+      nodes: {
+        read: { type: "read_point", asset: "A", data_point: "P", next: "tell" },
+        tell: {
+          type: "notify",
+          channel: "Ops",
+          text: "now {{/read/value}} of {{ /read/unit }}, not {{/reader/value}}",
+          input: { value: { $ref: "/read/value" }, other: [{ $ref: "/reader" }] },
+        },
+      },
+    } as unknown as Definition;
+
+    const after = renameNode(wired, "read", "temp/1")!;
+    expect(after.nodes["tell"]).toMatchObject({
+      text: "now {{/temp~11/value}} of {{ /temp~11/unit }}, not {{/reader/value}}",
+      input: { value: { $ref: "/temp~11/value" }, other: [{ $ref: "/reader" }] },
+    });
+  });
+
   test("refuses a name that is empty or already used", () => {
     expect(renameNode(chain, "check", "")).toBeUndefined();
     expect(renameNode(chain, "check", "tell")).toBeUndefined();
@@ -150,6 +171,16 @@ describe("layout", () => {
     const loose = nodes.find((n) => n.id === "loose")!;
     expect(loose.reached).toBe(false);
     expect(loose.y).toBeGreaterThan(Math.max(...nodes.filter((n) => n.reached).map((n) => n.y)));
+  });
+
+  test("draws what it can of a definition typed by hand", () => {
+    const odd = {
+      start: "a",
+      nodes: { a: { type: "map", output: {}, next: "constructor" }, b: null, c: "text" },
+    } as unknown as Definition;
+    const { nodes, edges } = layout(odd);
+    expect(nodes.map((n) => n.id)).toEqual(["a"]);
+    expect(edges).toEqual([]);
   });
 
   test("does not loop on a cycle and ignores exits to nodes that are not there", () => {

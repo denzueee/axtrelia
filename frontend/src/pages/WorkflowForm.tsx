@@ -1,5 +1,5 @@
 /** Creates or changes a workflow. The server checks the definition and says what is wrong. */
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { Designer } from "../components/Designer.tsx";
@@ -86,6 +86,17 @@ function Form({ base, workflow, back }: { base: string; workflow: Workflow | nul
   const edit = (next: string) => {
     setText(next);
     setChanged(true);
+    // What the server said was about the text before this edit.
+    setFlagged(new Set());
+  };
+
+  // Left and Right move between the tabs, as a tab list does.
+  const move = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const next = tab === "designer" ? "json" : "designer";
+    setTab(next);
+    document.getElementById(`tab-${next}`)?.focus();
   };
 
   async function save(event: FormEvent) {
@@ -151,7 +162,10 @@ function Form({ base, workflow, back }: { base: string; workflow: Workflow | nul
             value={name}
             aria-invalid={nameProblem ? true : undefined}
             aria-describedby={nameProblem ? "wf-name-error" : undefined}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value);
+              setChanged(true);
+            }}
           />
           {nameProblem && (
             <p className="error" id="wf-name-error">
@@ -166,7 +180,10 @@ function Form({ base, workflow, back }: { base: string; workflow: Workflow | nul
             rows={2}
             maxLength={500}
             value={description}
-            onChange={(event) => setDescription(event.target.value)}
+            onChange={(event) => {
+              setDescription(event.target.value);
+              setChanged(true);
+            }}
           />
         </div>
         <div className="tabs" role="tablist" aria-label="How to edit the workflow">
@@ -177,7 +194,9 @@ function Form({ base, workflow, back }: { base: string; workflow: Workflow | nul
               role="tab"
               id={`tab-${which}`}
               aria-selected={tab === which}
-              aria-controls={`panel-${which}`}
+              aria-controls={tab === which ? `panel-${which}` : undefined}
+              tabIndex={tab === which ? 0 : -1}
+              onKeyDown={move}
               onClick={() => setTab(which)}
             >
               {which === "designer" ? "Designer" : "JSON"}

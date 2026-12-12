@@ -5,6 +5,9 @@ import {
   KINDS,
   KIND_HELP,
   KIND_WORD,
+  has,
+  isNode,
+  kindWord,
   NODE_H,
   NODE_W,
   OPERATORS,
@@ -35,7 +38,7 @@ interface Props {
 export function Designer({ definition, onChange, flagged }: Props) {
   const [picked, setPicked] = useState<string>();
   const nodes = definition.nodes ?? {};
-  const selected = picked && picked in nodes ? picked : undefined;
+  const selected = picked && has(nodes, picked) && isNode(nodes[picked]) ? picked : undefined;
 
   const add = (kind: Kind) => {
     const made = addNode(definition, kind);
@@ -140,7 +143,7 @@ function Canvas({
           const problem = flagged.has(placed.id);
           const about = `${arrow}-about-${index}`;
           const name = [
-            `${KIND_WORD[node.type]} ${placed.id}`,
+            `${kindWord(node)} ${placed.id}`,
             definition.start === placed.id ? "start" : "",
             placed.reached ? "" : "not reached",
             problem ? "needs attention" : "",
@@ -164,7 +167,7 @@ function Canvas({
               aria-pressed={placed.id === selected}
               onClick={() => onPick(placed.id)}
             >
-              <span className="flow-kind">{KIND_WORD[node.type]}</span>
+              <span className="flow-kind">{kindWord(node)}</span>
               <strong className="mono">{placed.id}</strong>
               {definition.start === placed.id && <span className="tag">Start</span>}
               {!placed.reached && <span className="tag">Not reached</span>}
@@ -243,7 +246,8 @@ function NodePanel({
       return;
     }
     setNameProblem(undefined);
-    onChange(renamed);
+    // The same name changes nothing, so nothing is marked as edited.
+    if (renamed !== definition) onChange(renamed);
     onRenamed(next);
   }
 
@@ -251,7 +255,7 @@ function NodePanel({
     <aside className="card node-panel" aria-label={`Node ${id}`}>
       <div className="card-head">
         <h2>
-          {KIND_WORD[node.type]} <span className="mono">{id}</span>
+          {kindWord(node)} <span className="mono">{id}</span>
         </h2>
         {definition.start === id ? (
           <span className="tag">Start</span>
@@ -265,7 +269,11 @@ function NodePanel({
           </button>
         )}
       </div>
-      <p className="help">{KIND_HELP[node.type]}</p>
+      <p className="help">
+        {Object.hasOwn(KIND_HELP, node.type)
+          ? KIND_HELP[node.type]
+          : "This step is not one the designer knows; edit it in the JSON tab."}
+      </p>
 
       <div className="field">
         <label htmlFor="node-name">Name</label>
@@ -344,10 +352,10 @@ function Fields({ node, patch }: { node: Node; patch: (fields: Record<string, un
     case "read_point":
       return (
         <>
-          <Text label="Asset" value={node.asset} onChange={(asset) => patch({ asset })} />
+          <Text label="Asset" value={node.asset ?? ""} onChange={(asset) => patch({ asset })} />
           <Text
             label="Data point"
-            value={node.data_point}
+            value={node.data_point ?? ""}
             onChange={(data_point) => patch({ data_point })}
           />
         </>
@@ -382,12 +390,12 @@ function Fields({ node, patch }: { node: Node; patch: (fields: Record<string, un
         <>
           <Text
             label="Connection"
-            value={node.connection}
+            value={node.connection ?? ""}
             onChange={(connection) => patch({ connection })}
           />
           <Text
             label="Operation"
-            value={node.operation}
+            value={node.operation ?? ""}
             onChange={(operation) => patch({ operation })}
           />
           <Json label="Input (JSON)" value={node.input} onChange={(input) => patch({ input })} />
@@ -396,13 +404,17 @@ function Fields({ node, patch }: { node: Node; patch: (fields: Record<string, un
     case "notify":
       return (
         <>
-          <Text label="Channel" value={node.channel} onChange={(channel) => patch({ channel })} />
+          <Text
+            label="Channel"
+            value={node.channel ?? ""}
+            onChange={(channel) => patch({ channel })}
+          />
           <div className="field">
             <label htmlFor="node-text">Message</label>
             <textarea
               id="node-text"
               rows={3}
-              value={node.text}
+              value={node.text ?? ""}
               onChange={(event) => patch({ text: event.target.value })}
             />
             <p className="help">
