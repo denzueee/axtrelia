@@ -714,6 +714,7 @@ describe("workflows and runs", () => {
   test("creates a workflow from the starter and shows its flow while you edit", async () => {
     const { user, writes } = open(`${WORKFLOWS}/new`);
     await user.type(await input(/^Name/), "Too hot");
+    await user.click(screen.getByRole("tab", { name: "JSON" }));
     expect(screen.getByRole("list", { name: "Flow of this definition" })).toBeTruthy();
 
     await user.click(await button("Save"));
@@ -757,6 +758,7 @@ describe("workflows and runs", () => {
   test("does not send a definition that is not JSON", async () => {
     const { user, writes } = open(`${WORKFLOWS}/new`);
     await user.type(await input(/^Name/), "x");
+    await user.click(screen.getByRole("tab", { name: "JSON" }));
     fireEvent.change(await input(/^Definition/), { target: { value: "{ nope" } });
     expect(screen.getByText("The flow shows once the JSON is valid.")).toBeTruthy();
 
@@ -1179,5 +1181,281 @@ describe("deployments", () => {
     await screen.findByRole("heading", { name: "Deployments" });
     await user.selectOptions(await screen.findByLabelText("Environment"), "env_2");
     await waitFor(() => expect(path()).toBe(LIVE));
+  });
+});
+
+describe("workflow designer", () => {
+  const NEW = "/o/org_1/p/prj_1/e/env_1/workflows/new";
+  const PROJECT = "/organizations/org_1/projects/prj_1";
+  /** The button of one node: its kind, then its name. */
+  const node = (id: string) => ({
+    name: new RegExp(`^(Read|Decide|Shape|Call|Notify) ${id}(,|$)`),
+  });
+  const canvas = async () => within(await screen.findByRole("group", { name: "Workflow canvas" }));
+  const saved = (writes: () => { body?: unknown }[]) =>
+    (
+      writes()[0]?.body as {
+        definition: { start: string; nodes: Record<string, Record<string, unknown>> };
+      }
+    ).definition;
+
+  test("draws the starter workflow, with where it starts", async () => {
+    open(NEW);
+    const nodes = await canvas();
+    for (const id of ["read", "check", "tell"])
+      expect(nodes.getByRole("button", { name: new RegExp(id) })).toBeTruthy();
+    expect(within(nodes.getByRole("button", node("read"))).getByText("Start")).toBeTruthy();
+    expect(nodes.getByText("Chiller 1 / Supply temperature")).toBeTruthy();
+    expect(
+      screen.getByText("Pick a node on the canvas to change what it does and where it goes next."),
+    ).toBeTruthy();
+  });
+
+  test("changes the fields of a node and saves what was drawn", async () => {
+    const { user, writes } = open(NEW);
+    await user.type(await input(/^Name/), "Too hot");
+    await user.click((await canvas()).getByRole("button", node("read")));
+    const panel = within(await screen.findByRole("complementary", { name: "Node read" }));
+    await user.clear(panel.getByLabelText("Asset"));
+    await user.type(panel.getByLabelText("Asset"), "Chiller 2");
+    await user.click(await button("Save"));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(saved(writes).nodes.read).toMatchObject({
+      asset: "Chiller 2",
+      data_point: "Supply temperature",
+    });
+  });
+
+  test("a decision is edited as a path, an operator and a value", async () => {
+    const { user, writes } = open(NEW);
+    await user.type(await input(/^Name/), "x");
+    await user.click((await canvas()).getByRole("button", node("check")));
+    const panel = within(await screen.findByRole("complementary", { name: "Node check" }));
+    await user.clear(panel.getByLabelText("With"));
+    await user.type(panel.getByLabelText("With"), "25");
+    await user.selectOptions(panel.getByLabelText("Operator"), "lte");
+    await user.clear(panel.getByLabelText("Compare"));
+    await user.type(panel.getByLabelText("Compare"), "/read/value");
+    await user.click(await button("Save"));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(saved(writes).nodes.check).toMatchObject({
+      left: { $ref: "/read/value" },
+      op: "lte",
+      right: 25,
+      then: "tell",
+    });
+  });
+
+  test("adds a node, connects it and saves", async () => {
+    const { user, writes } = open(NEW);
+    await user.type(await input(/^Name/), "x");
+    await user.click(await button("Add notify"));
+    const panel = within(await screen.findByRole("complementary", { name: "Node notify" }));
+    await user.type(panel.getByLabelText("Channel"), "Ops chat");
+    fireEvent.change(panel.getByLabelText("Message"), {
+      target: { value: "Too hot: {{/read/value}}" },
+    });
+    // The call node goes on to the new one.
+    await user.click((await canvas()).getByRole("button", node("tell")));
+    const tell = within(await screen.findByRole("complementary", { name: "Node tell" }));
+    await user.selectOptions(tell.getByLabelText("Then go to"), "notify");
+    await user.click(await button("Save"));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const { nodes } = saved(writes);
+    expect(nodes.notify).toEqual({
+      type: "notify",
+      channel: "Ops chat",
+      text: "Too hot: {{/read/value}}",
+    });
+    expect(nodes.tell).toMatchObject({ next: "notify" });
+  });
+
+  test("the first node of an empty workflow becomes its start", async () => {
+    const { user, writes } = open(NEW);
+    await user.type(await input(/^Name/), "x");
+    for (const id of ["read", "check", "tell"]) {
+      await user.click((await canvas()).getByRole("button", node(id)));
+      await user.click(await button("Delete node"));
+      await user.click(await button("Delete the node"));
+    }
+    await screen.findByText("Nothing here yet.");
+    await user.click(await button("Add read"));
+    await user.click(await button("Save"));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(saved(writes).start).toBe("read");
+  });
+
+  test("renames a node everywhere and refuses a name that is used", async () => {
+    const { user, writes } = open(NEW);
+    await user.type(await input(/^Name/), "x");
+    await user.click((await canvas()).getByRole("button", node("check")));
+    const panel = within(await screen.findByRole("complementary", { name: "Node check" }));
+    await user.clear(panel.getByLabelText("Name"));
+    await user.type(panel.getByLabelText("Name"), "tell");
+    await user.click(panel.getByRole("button", { name: "Rename" }));
+    expect(panel.getByText("That name is already used.")).toBeTruthy();
+
+    await user.clear(panel.getByLabelText("Name"));
+    await user.type(panel.getByLabelText("Name"), "too_hot");
+    await user.click(panel.getByRole("button", { name: "Rename" }));
+    await screen.findByRole("complementary", { name: "Node too_hot" });
+    await user.click(await button("Save"));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const { nodes } = saved(writes);
+    expect(Object.keys(nodes)).toEqual(["read", "too_hot", "tell"]);
+    expect(nodes.read).toMatchObject({ next: "too_hot" });
+  });
+
+  test("deletes a node only after a second press, and the ways into it go too", async () => {
+    const { user, writes } = open(NEW);
+    await user.type(await input(/^Name/), "x");
+    await user.click((await canvas()).getByRole("button", node("tell")));
+    await user.click(await button("Delete node"));
+    expect(screen.getByText("Delete tell?")).toBeTruthy();
+    await user.click(await button("Keep it"));
+    await user.click(await button("Delete node"));
+    await user.click(await button("Delete the node"));
+    await user.click(await button("Save"));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const { nodes } = saved(writes);
+    expect(Object.keys(nodes)).toEqual(["read", "check"]);
+    expect("then" in nodes.check!).toBe(false);
+  });
+
+  test("marks the nodes the server found a problem with", async () => {
+    const { user, api } = open(NEW);
+    api.failNext(
+      "POST",
+      "/workflows",
+      new ApiError(
+        422,
+        "VALIDATION_FAILED",
+        "Some values are not valid.",
+        [{ field: "definition/nodes/check/then", issue: "no_such_node" }],
+        "req_9",
+      ),
+    );
+    await user.type(await input(/^Name/), "x");
+    await user.click(await button("Save"));
+    const check = (await canvas()).getByRole("button", node("check"));
+    expect(within(check).getByText("Needs attention")).toBeTruthy();
+    expect((await canvas()).getAllByText("Needs attention")).toHaveLength(1);
+  });
+
+  test("takes the marks away once the workflow is edited", async () => {
+    const { user, api } = open(NEW);
+    api.failNext(
+      "POST",
+      "/workflows",
+      new ApiError(
+        422,
+        "VALIDATION_FAILED",
+        "Some values are not valid.",
+        [{ field: "definition/nodes/check/then", issue: "no_such_node" }],
+        "req_9",
+      ),
+    );
+    await user.type(await input(/^Name/), "x");
+    await user.click(await button("Save"));
+    expect((await canvas()).getAllByText("Needs attention")).toHaveLength(1);
+    await user.click(await button("Add notify"));
+    expect((await canvas()).queryByText("Needs attention")).toBeNull();
+  });
+
+  test("moves between the tabs with the arrow keys, and only the open tab is in the tab order", async () => {
+    const { user } = open(NEW);
+    const designer = await screen.findByRole("tab", { name: "Designer" });
+    const json = screen.getByRole("tab", { name: "JSON" });
+    expect(json.getAttribute("tabindex")).toBe("-1");
+    designer.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(json.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(json);
+    await user.keyboard("{ArrowLeft}");
+    expect(designer.getAttribute("aria-selected")).toBe("true");
+  });
+
+  test("draws what it can of JSON typed by hand instead of failing", async () => {
+    const { user } = open(NEW);
+    await user.click(await screen.findByRole("tab", { name: "JSON" }));
+    fireEvent.change(await input(/^Definition/), {
+      target: {
+        value: JSON.stringify({
+          start: "constructor",
+          nodes: { ok: { type: "teleport" }, bad: null },
+        }),
+      },
+    });
+    await user.click(screen.getByRole("tab", { name: "Designer" }));
+    await user.click((await canvas()).getByRole("button", { name: /^Step ok,/ }));
+    expect(await screen.findByText(/not one the designer knows/)).toBeTruthy();
+  });
+
+  test("keeps JSON that is typed only while it is valid", async () => {
+    const { user, writes } = open(NEW);
+    await user.type(await input(/^Name/), "x");
+    await user.click(await button("Add shape"));
+    const panel = within(await screen.findByRole("complementary", { name: "Node shape" }));
+    const output = panel.getByLabelText("Output (JSON)");
+    fireEvent.change(output, { target: { value: '{ "ok": ' } });
+    expect(panel.getByText(/not valid JSON, so the last valid version is kept/)).toBeTruthy();
+    fireEvent.change(output, { target: { value: '{ "ok": true }' } });
+    expect(panel.queryByText(/not valid JSON/)).toBeNull();
+    await user.click(await button("Save"));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(saved(writes).nodes.shape).toEqual({ type: "map", output: { ok: true } });
+  });
+
+  test("the JSON tab and the designer show the same workflow", async () => {
+    const { user } = open(NEW);
+    await user.click(await button("Add notify"));
+    await user.click(screen.getByRole("tab", { name: "JSON" }));
+    expect(((await input(/^Definition/)) as HTMLTextAreaElement).value).toContain('"notify"');
+
+    fireEvent.change(await input(/^Definition/), {
+      target: {
+        value: JSON.stringify({ start: "only", nodes: { only: { type: "map", output: {} } } }),
+      },
+    });
+    await user.click(screen.getByRole("tab", { name: "Designer" }));
+    expect((await canvas()).getByRole("button", node("only"))).toBeTruthy();
+
+    await user.click(screen.getByRole("tab", { name: "JSON" }));
+    fireEvent.change(await input(/^Definition/), { target: { value: "{ nope" } });
+    await user.click(screen.getByRole("tab", { name: "Designer" }));
+    expect(screen.getByText(/cannot be drawn/)).toBeTruthy();
+  });
+
+  test("edits a saved workflow and sends the change to that workflow", async () => {
+    const stored = {
+      id: "wfl_1",
+      project_id: "prj_1",
+      project: "prj_1",
+      name: "Too hot",
+      description: "",
+      definition: {
+        start: "only",
+        nodes: { only: { type: "notify", channel: "Ops", text: "hot" } },
+      },
+    } satisfies FakeData["workflows"][number];
+    const { user, writes } = open("/o/org_1/p/prj_1/e/env_1/workflows/wfl_1", {
+      ...seeded(),
+      workflows: [stored],
+    });
+    await user.click((await canvas()).getByRole("button", node("only")));
+    const panel = within(await screen.findByRole("complementary", { name: "Node only" }));
+    await user.clear(panel.getByLabelText("Channel"));
+    await user.type(panel.getByLabelText("Channel"), "Night shift");
+    await user.click(await button("Save"));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toMatchObject({ method: "PATCH", path: `${PROJECT}/workflows/wfl_1` });
+    expect(saved(writes).nodes.only).toMatchObject({ channel: "Night shift" });
   });
 });

@@ -5,6 +5,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- Workflow designer: the workflow drawn as nodes in rows from the start, a panel to change the picked node (fields, where it goes next, rename, start, delete), buttons to add each kind of node, and nodes the server refused marked on the canvas. The JSON of the definition is a second tab. Leaving the browser tab with unsaved changes asks first.
 - Versions of a workflow: keeping the draft as a version, which never changes afterwards.
 - Deployments (migration `0007`): a version is put to work in an environment, at once outside production and, in production, after a second person approves it. The person who asked cannot approve (`SELF_APPROVAL_NOT_ALLOWED`). A rollback puts the version before back as a new entry; the history is only appended to while the workflow exists, and the audit log keeps it after.
 - A run uses the live version of its workflow and records it. In production a workflow with no live deployment does not run (`409`); elsewhere it runs the draft.
