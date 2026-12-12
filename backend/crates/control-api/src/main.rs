@@ -76,7 +76,8 @@ async fn serve() -> Result<(), String> {
             .map_err(|e| format!("SECRET_KEY_FILE could not be read: {}", e.kind()))?,
     );
     let keyring = secrets::Keyring::parse(&keys).map_err(|e| format!("SECRET_KEY_FILE: {e}"))?;
-    let connectors = registry::connectors().map_err(|e| format!("connector registry: {e}"))?;
+    let connectors = registry::connectors_with(cfg.telegram_api_addr)
+        .map_err(|e| format!("connector registry: {e}"))?;
     let listener = tokio::net::TcpListener::bind(cfg.bind_addr)
         .await
         .map_err(|e| format!("bind: {e}"))?;
