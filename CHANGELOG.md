@@ -5,6 +5,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- Design of the first slice: tokens for light and dark themes, a provisional mark, generated screens with a screen-by-screen guide, and a contrast check in CI.
 - `auth` crate: verifies OpenID Connect access tokens with asymmetric keys only, loaded from a JWKS document.
 - `GET /api/v1/me`: the authenticated caller and its memberships. Unauthenticated requests get `401` with `WWW-Authenticate: Bearer`.
 - The service now requires `AUTH_ISSUER`, `AUTH_AUDIENCE` and `AUTH_JWKS_FILE`.
