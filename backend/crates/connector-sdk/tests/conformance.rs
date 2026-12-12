@@ -49,6 +49,14 @@ async fn a_read_operation_without_a_fixture_is_reported() {
 }
 
 #[tokio::test]
+async fn a_write_operation_without_a_fixture_is_reported() {
+    let mut fixture = fixture();
+    fixture.writes.clear();
+    let failures = check(&Stub::new(Fault::None), &fixture).await.unwrap_err();
+    assert_eq!(failures, ["the fixture does not exercise set"]);
+}
+
+#[tokio::test]
 async fn a_leaked_secret_is_found_even_when_json_would_escape_it() {
     let mut fixture = fixture();
     fixture.secrets = Secrets::new().with("token", "-----BEGIN KEY-----\nabc\"def\\\n");

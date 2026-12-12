@@ -149,6 +149,11 @@ async fn passes_the_conformance_suite() {
         secrets: Secrets::new().with("token", "tok-123456"),
         egress: Egress::PrivateAllowed,
         operations: vec![("get", json!({ "path": "/echo" }))],
+        writes: vec![(
+            "send",
+            json!({ "method": "POST", "path": "/tickets", "body": { "a": 1 },
+                    "idempotency_key": "conformance-1" }),
+        )],
     };
     assert_eq!(check(&connector(), &fixture).await, Ok(()));
 }
