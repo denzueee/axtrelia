@@ -1,6 +1,7 @@
 //! What a host does around every adapter call, so adapters cannot forget it.
 //!
-//! Writes are refused here: they stay disabled until policy, permission and approval exist.
+//! Writes are decided here. Writes to devices are always refused: they stay disabled until
+//! policy, permission and approval exist. Other writes need a connection opened for them.
 
 use std::future::Future;
 use std::time::Duration;
@@ -8,9 +9,9 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::time::Instant;
 
-use crate::connector::{ConnectCtx, Connector, Health, OpCtx, Session};
+use crate::connector::{ConnectCtx, Connector, Health, OpCtx, Session, WriteAccess};
 use crate::error::{ConfigError, ConnectorError, ErrorClass};
-use crate::manifest::{Egress, Manifest, OperationKind};
+use crate::manifest::{Category, Egress, Manifest, OperationKind};
 
 /// How long a session gets to close.
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
@@ -68,8 +69,8 @@ pub async fn health(session: &dyn Session, ctx: &OpCtx) -> Health {
     }
 }
 
-/// Runs a read operation: declared in the manifest, input and output matching their schemas,
-/// finished before the deadline.
+/// Runs an operation: declared in the manifest, allowed by the write rules, input and output
+/// matching their schemas, finished before the deadline.
 pub async fn execute(
     manifest: &Manifest,
     session: &dyn Session,
@@ -84,10 +85,18 @@ pub async fn execute(
         ));
     };
     if operation.kind == OperationKind::Write {
-        return Err(ConnectorError::new(
-            ErrorClass::Authorization,
-            "writes are disabled",
-        ));
+        if manifest.spec().category == Category::Industrial {
+            return Err(ConnectorError::new(
+                ErrorClass::Authorization,
+                "writes to devices are disabled",
+            ));
+        }
+        if ctx.writes != WriteAccess::Allowed {
+            return Err(ConnectorError::new(
+                ErrorClass::Authorization,
+                "the connection does not allow writes",
+            ));
+        }
     }
     if !manifest.input_is_valid(op, &input) {
         return Err(ConnectorError::new(

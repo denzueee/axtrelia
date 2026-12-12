@@ -73,12 +73,22 @@ pub struct ConnectCtx {
     pub egress: Egress,
 }
 
+/// Whether the connection was explicitly opened for changes to the system it talks to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WriteAccess {
+    #[default]
+    Denied,
+    /// The connection's policy allows it. Devices stay read-only even then.
+    Allowed,
+}
+
 /// What every call carries.
 #[derive(Debug, Clone)]
 pub struct OpCtx {
     pub tenant: TenantContext,
     pub cancel: CancellationToken,
     pub deadline: Instant,
+    pub writes: WriteAccess,
 }
 
 impl OpCtx {
@@ -87,6 +97,7 @@ impl OpCtx {
             tenant,
             cancel: CancellationToken::new(),
             deadline,
+            writes: WriteAccess::Denied,
         }
     }
 }

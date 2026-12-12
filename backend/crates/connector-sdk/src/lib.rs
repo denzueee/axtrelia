@@ -11,7 +11,7 @@ mod manifest;
 pub mod testkit;
 
 pub use async_trait::async_trait;
-pub use connector::{ConnectCtx, Connector, Health, OpCtx, Secret, Secrets, Session};
+pub use connector::{ConnectCtx, Connector, Health, OpCtx, Secret, Secrets, Session, WriteAccess};
 pub use error::{ConfigError, ConnectorError, ErrorClass, FieldIssue};
 pub use manifest::{
     Capability, Category, Egress, Manifest, ManifestError, ManifestSpec, Network, Operation,

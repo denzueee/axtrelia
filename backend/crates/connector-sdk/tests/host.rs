@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use common::{Fault, Stub, fixture};
 use connector_sdk::host::{self, ConnectFailure};
-use connector_sdk::{ConnectCtx, Connector, Egress, ErrorClass, Health, OpCtx, Session};
+use connector_sdk::{
+    ConnectCtx, Connector, Egress, ErrorClass, Health, OpCtx, Session, WriteAccess,
+};
 use serde_json::{Value, json};
 use shared_kernel::{OrganizationId, TenantContext};
 use tokio::time::Instant;
@@ -167,4 +169,27 @@ async fn a_public_only_connector_never_gets_private_egress() {
         .await
         .unwrap();
     assert_eq!(*stub.egress.lock().unwrap(), Some(Egress::Public));
+}
+
+#[tokio::test]
+async fn a_write_needs_a_connection_opened_for_it() {
+    let stub = Stub::new(Fault::None);
+    let mut ctx = op_ctx();
+    ctx.writes = WriteAccess::Allowed;
+    assert!(run(&stub, &ctx, "set", json!({})).await.is_ok());
+    assert_eq!(stub.calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_device_is_never_written_to() {
+    let mut manifest = common::manifest_json();
+    manifest["category"] = json!("industrial");
+    let stub = Stub::with_manifest(Fault::None, manifest);
+    let mut ctx = op_ctx();
+    ctx.writes = WriteAccess::Allowed;
+    assert_eq!(
+        run(&stub, &ctx, "set", json!({})).await,
+        Err(ErrorClass::Authorization)
+    );
+    assert_eq!(stub.calls.load(Ordering::SeqCst), 0);
 }

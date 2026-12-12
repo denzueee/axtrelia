@@ -92,8 +92,12 @@ pub struct Stub {
 
 impl Stub {
     pub fn new(fault: Fault) -> Self {
+        Self::with_manifest(fault, manifest_json())
+    }
+
+    pub fn with_manifest(fault: Fault, manifest: Value) -> Self {
         Self {
-            manifest: Manifest::parse(&manifest_json().to_string()).unwrap(),
+            manifest: Manifest::parse(&manifest.to_string()).unwrap(),
             fault,
             calls: Arc::default(),
             closed: Arc::default(),

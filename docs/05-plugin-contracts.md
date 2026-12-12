@@ -68,7 +68,10 @@ pub trait Session: Send + Sync {
 
 Hosts call adapters only through `connector_sdk::host`, which validates settings before connecting, refuses undeclared operations, checks input and output against the schemas, cuts a call off at the deadline or on cancellation, never gives a public-only connector private egress, and closes a session even after a cancelled call. Retry, backoff and circuit breaking will wrap the same calls (M5); adapters do not implement them.
 
-Writes: the host refuses every `kind: "write"` operation. Enabling them needs a connection policy, `device.command.write`, an environment that permits it and an approval. The adapter never decides authorization.
+Writes (`kind: "write"`) are decided by the host, never by the adapter:
+
+- **devices** (`category: industrial`): always refused. Enabling them needs a connection policy, `device.command.write`, an environment that permits it and an approval;
+- **everything else**, for example creating a ticket over REST: refused unless the connection was opened for writes (`OpCtx.writes`, denied by default).
 
 ## Error taxonomy (shared)
 
