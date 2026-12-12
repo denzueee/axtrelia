@@ -177,6 +177,7 @@ impl Manifest {
         check_setting("auth_schema", &spec.auth_schema)?;
         check_no_secrets(&spec.config_schema)?;
         check_auth_properties(&spec.auth_schema)?;
+        check_field_order(&spec)?;
         let config = compile_closed_object("config_schema", &spec.config_schema)?;
         let auth = compile_closed_object("auth_schema", &spec.auth_schema)?;
         let mut operations = BTreeMap::new();
@@ -383,6 +384,35 @@ fn check_no_secrets(schema: &Value) -> Result<(), ManifestError> {
         Value::Array(items) => items.iter().try_for_each(check_no_secrets),
         _ => Ok(()),
     }
+}
+
+/// JSON objects have no order, so a form takes it from `ui_schema.order`. A list that is
+/// given must name every field of its schema once.
+fn check_field_order(spec: &ManifestSpec) -> Result<(), ManifestError> {
+    for (part, schema) in [("config", &spec.config_schema), ("auth", &spec.auth_schema)] {
+        let order = &spec.ui_schema["order"][part];
+        if order.is_null() {
+            continue;
+        }
+        let listed: Option<Vec<&str>> = order
+            .as_array()
+            .and_then(|names| names.iter().map(Value::as_str).collect());
+        let Some(mut listed) = listed else {
+            return rule(format!("ui_schema.order.{part} must be a list of names"));
+        };
+        listed.sort_unstable();
+        let mut declared: Vec<&str> = schema["properties"]
+            .as_object()
+            .map(|p| p.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        declared.sort_unstable();
+        if listed != declared {
+            return rule(format!(
+                "ui_schema.order.{part} must name every field of the schema once"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Credentials are flat strings, and the ones that are secrets say so.

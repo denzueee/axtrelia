@@ -48,11 +48,11 @@ async fn serve() -> Result<(), String> {
         keys = authenticator.key_count(),
         "token verification keys loaded"
     );
+    let connectors = registry::connectors().map_err(|e| format!("connector registry: {e}"))?;
     let listener = tokio::net::TcpListener::bind(cfg.bind_addr)
         .await
         .map_err(|e| format!("bind: {e}"))?;
     tracing::info!(addr = %cfg.bind_addr, "listening");
-    let connectors = registry::connectors().map_err(|e| format!("connector registry: {e}"))?;
     let state = AppState::new(pool, Arc::new(authenticator)).with_connectors(connectors);
     axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown_signal())

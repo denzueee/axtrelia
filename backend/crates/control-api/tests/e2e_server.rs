@@ -208,10 +208,15 @@ async fn a_member_reads_the_connector_catalogue() {
         .await
         .unwrap();
 
-    let rest = &catalogue["data"][0];
-    assert_eq!(rest["id"], "rest");
+    let rest = catalogue["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|connector| connector["id"] == "rest")
+        .expect("the REST connector is listed");
     assert_eq!(rest["operations"][0]["id"], "get");
     // Enough to draw the form, with the secret fields marked.
     assert_eq!(rest["config_schema"]["required"][0], "base_url");
     assert_eq!(rest["auth_schema"]["properties"]["token"]["x-secret"], true);
+    assert_eq!(rest["ui_schema"]["order"]["config"][0], "base_url");
 }

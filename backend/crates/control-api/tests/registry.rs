@@ -38,7 +38,15 @@ fn every_registered_connector_runs_the_conformance_suite() {
             .filter_map(Result::ok)
             .filter_map(|file| std::fs::read_to_string(file.path()).ok())
             .any(|source| {
-                source.contains("connector_sdk::testkit::") && source.contains("check(&")
+                // Commented-out code does not count, nor does a file that skips tests.
+                let code: String = source
+                    .lines()
+                    .filter(|line| !line.trim_start().starts_with("//"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                code.contains("connector_sdk::testkit::")
+                    && code.contains("check(")
+                    && !code.contains("#[ignore")
             });
         assert!(runs_it, "{id} does not run the conformance suite");
     }
