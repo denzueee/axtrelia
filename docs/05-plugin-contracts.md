@@ -5,7 +5,7 @@ Contracts are `[rec]` and version 0. They freeze only after the first vertical s
 ## Concepts
 
 - **Connector**: reusable adapter code. **Connection**: a configured instance owned by an environment.
-- **Provider**: notification adapter. **Channel**: a configured provider instance with routing.
+- **Provider**: notification adapter. **Channel**: a configured provider instance. A provider is a connector of category `messaging` and a channel is a connection of it (see below), so the manifest form, the encrypted credentials, the address guard and the catalogue are the ones every connector already has.
 - Protocol-specific behavior stays inside the adapter crate. Workflows see only typed operations and canonical events.
 
 ## Manifest (one JSON file per plugin, validated at build and at install)
@@ -101,7 +101,21 @@ Writes (`kind: "write"`) are decided by the host, never by the adapter:
 - A device's exception answers map to the shared taxonomy and keep the code as the status: 1 `unsupported_operation`, 2 and 3 `schema`, 4 `internal`, 5 and 6 `rate_limited` (retryable), 10 and 11 `network` (retryable), anything else `protocol`. Health means a Modbus server answered, an exception included.
 - `modbus-sim` is the stand-in: a device in memory that can fall silent, hang up, send garbage, answer for another transaction or unit, send short data or a given exception. It refuses every write and keeps what it was asked.
 
-## Notification provider trait
+## Telegram and Discord (built)
+
+`connectors/telegram` and `connectors/discord`, category `messaging`, one write operation each: `send_message` with `text` and an `idempotency_key`. Sending is what a channel is for, so a messaging connection needs no "allow writes" switch. These two are the providers for now; a generic webhook, SMTP and others come later.
+
+- Telegram: settings `chat_id`; credential `bot_token`. Text is 1 to 4096 characters, sent as plain text with link previews off. Health is `getMe`. The answer is a numeric `message_id`.
+- Discord: a channel webhook. Credential `webhook_url`, checked against Discord's own hosts; optional setting `username`. Text is 1 to 2000 characters, sent with `allowed_mentions` empty so a message pings nobody, with `?wait=true` so the answer names the message. Health reads the webhook.
+- Both map status to the shared taxonomy: 401 and 404 `authentication`, 403 `authorization`, 400 `protocol` (not retried), 429 `rate_limited` (retried), 5xx retryable. Errors carry fixed texts, never the provider's words, so a token or webhook address cannot leak through one.
+- Neither service deduplicates, so a retry after an answer that was lost can send a message twice. Delivery is at least once; the operation takes the key, but neither service can use it, so only the record of deliveries keeps it.
+- The facts about both APIs are in [the research note](research/2026-12-12-notification-providers.md).
+
+A message is recorded in `deliveries` before it is sent and finished after: `accepted` (handed to the provider), `sent` (the provider named the message) or `failed` (with the class and a fixed text). `delivered` is not used: neither provider confirms reading or delivery. A `notify` node of a workflow and the test endpoint share one path, so both are recorded and audited the same way.
+
+## Notification provider trait (planned)
+
+Not built. The providers above are connectors, which kept the first two small. This trait stays here as the design for what a connector cannot express, such as delivery status lookups or message formats per provider.
 
 ```rust
 #[async_trait]
@@ -121,7 +135,7 @@ Provider details (token fields, limits, template rules) are read from each provi
 
 ## Routing and templates
 
-Precedence, highest first: mandatory organization policy, project routing, workspace default, organization default, user preference (only for channels the policy allows). Lower levels cannot remove a mandatory channel.
+Not built (templates are limited to `{{/pointer}}` filled in from the run, and a project cannot yet route by run result). Precedence, highest first: mandatory organization policy, project routing, workspace default, organization default, user preference (only for channels the policy allows). Lower levels cannot remove a mandatory channel.
 
 Templates use a sandboxed engine without custom functions or I/O (candidate: MiniJinja, `[unverified]`; `[poc]` check autoescape and recursion limits). Variables come from a typed context (`tenant`, `project`, `device`, `alert`, `execution`, `event`). Outbound URLs go through the shared SSRF guard: no private ranges, loopback, link-local or metadata addresses unless a connector manifest explicitly allows private egress and the organization policy agrees.
 
@@ -135,6 +149,6 @@ Templates use a sandboxed engine without custom functions or I/O (candidate: Min
 - an unknown operation returns `unsupported_operation`;
 - every step finishes within its deadline.
 
-`provider-sdk` gets the same treatment when it is built (M6): message validation, `test`, state mapping, idempotent `send` with one key.
+The suite also runs each write operation that is not industrial: a fixture names the input for it, and a write is exercised with writes allowed, so a plugin cannot ship a write the suite never ran.
 
 A plugin that fails the suite must not be registered. Each one runs the suite in its own tests, where its stand-in target lives; the registry test fails for a registered connector that does not.
