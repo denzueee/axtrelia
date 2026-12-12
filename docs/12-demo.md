@@ -8,7 +8,7 @@ The same path runs without anyone watching in two places, and a change that brea
 
 - The service and the web app run as in the [README](../README.md#development): `docker compose --profile idp up -d --wait`, the exports, `migrate`, `cargo run -p control-api`, then `pnpm dev` in `frontend/`. Sign in as `ada` / `ada-dev-only`.
 - A chat to tell. Either:
-  - **Telegram**: make a bot with @BotFather, send it any message, and read your chat id from `https://api.telegram.org/bot<token>/getUpdates`. You need the bot token and the chat id.
+  - **Telegram**: make a bot with @BotFather, send it any message, and read your chat id from `https://api.telegram.org/bot<token>/getUpdates`. You need the bot token and the chat id. Leave `TELEGRAM_API_ADDR` unset: it points Telegram at a local stand-in, and a message would never reach the real chat.
   - **Discord**: in a channel, Settings, Integrations, Webhooks, New Webhook, Copy Webhook URL.
 - A business system. Anything that answers a `POST /tickets`: `npx http-echo-server`, a request bin of your own, or `python -m http.server` is not enough since it refuses POST. It must be on a private address (the service only dials private addresses for plain `http`, and only with `ALLOW_PRIVATE_EGRESS=true`).
 

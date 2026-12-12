@@ -60,7 +60,7 @@ test.beforeAll(async () => {
   if (!address || typeof address === "string") throw new Error("the stub has no port");
   targetUrl = `http://${host}:${address.port}`;
 
-  // Telegram, where the service was told to look for it (see api.mjs).
+  // Telegram, where the service was told to look for it: TELEGRAM_API_ADDR in api.mjs.
   telegram = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk) => (body += chunk));
