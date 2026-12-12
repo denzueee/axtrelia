@@ -1,0 +1,152 @@
+/**
+ * From signing in to a tested, stored connection, in a real browser against the real service,
+ * database and identity provider. Only the target system is a stand-in.
+ */
+import { createServer, type Server } from "node:http";
+import { networkInterfaces } from "node:os";
+
+import AxeBuilder from "@axe-core/playwright";
+import { type Page, expect, test } from "@playwright/test";
+
+const TOKEN = "e2e-target-token";
+const stamp = Date.now().toString(36);
+const organization = `E2E ${stamp}`;
+
+let target: Server;
+let targetUrl: string;
+
+/** A private address of this machine: the service refuses loopback targets. */
+function privateAddress() {
+  const found = Object.values(networkInterfaces())
+    .flat()
+    .find(
+      (i) =>
+        i?.family === "IPv4" &&
+        !i.internal &&
+        /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address),
+    );
+  if (!found) throw new Error("this machine has no private IPv4 address for the target stub");
+  return found.address;
+}
+
+test.beforeAll(async () => {
+  const host = privateAddress();
+  target = createServer((request, response) => {
+    const ok = request.headers.authorization === `Bearer ${TOKEN}`;
+    response.writeHead(ok ? 200 : 401, { "content-type": "application/json" }).end("{}");
+  });
+  await new Promise<void>((resolve) => target.listen(0, host, resolve));
+  const address = target.address();
+  if (!address || typeof address === "string") throw new Error("the stub has no port");
+  targetUrl = `http://${host}:${address.port}`;
+});
+
+test.afterAll(() => new Promise((resolve) => target.close(resolve)));
+
+let screens = 0;
+
+/**
+ * WCAG 2.2 A and AA, in the light and in the dark theme. With `SCREENSHOTS=1` each screen is also
+ * saved under `test-results/`, to look at.
+ */
+async function accessible(page: Page) {
+  if (process.env.SCREENSHOTS) {
+    screens += 1;
+    await page.screenshot({ path: `test-results/screen-${screens}.png` });
+  }
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const report = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+      .analyze();
+    const found = report.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target)}`);
+    expect(found, `accessibility in ${colorScheme}`).toEqual([]);
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
+test("sign in, set up a project, connect a system and test it", async ({ page }) => {
+  const crashes: string[] = [];
+  page.on("pageerror", (error) => crashes.push(error.message));
+
+  await test.step("sign in at the identity provider", async () => {
+    await page.goto("/welcome");
+    await expect(page.getByRole("button", { name: "Continue to sign in" })).toBeVisible();
+    await accessible(page);
+    await page.getByRole("button", { name: "Continue to sign in" }).click();
+    await page.getByLabel("Username or email").fill("ada");
+    await page.getByRole("textbox", { name: "Password" }).fill("ada-dev-only");
+    await page.getByRole("button", { name: "Sign In" }).click();
+    await expect(page).toHaveURL(/\/welcome$/);
+  });
+
+  await test.step("create an organization with a project", async () => {
+    await page.getByLabel("Organization name").fill(organization);
+    await page.getByLabel("First workspace").fill("Plant North");
+    await page.getByLabel("First project").fill("Cooling loop");
+    await accessible(page);
+    await page.getByRole("button", { name: "Create" }).click();
+    await expect(page.getByText("No connections in Staging yet")).toBeVisible();
+    await accessible(page);
+  });
+
+  await test.step("a wrong token fails the test and says why", async () => {
+    await page.getByRole("link", { name: "New connection" }).click();
+    await page.getByLabel("Name (required)").fill("Ticketing");
+    await page.getByLabel("Base URL").fill(targetUrl);
+    await page.getByLabel("Authentication").selectOption("bearer");
+    await page.getByLabel("Token").fill("wrong-token");
+    await page.getByRole("button", { name: "Test connection" }).click();
+    await expect(page.getByText(/\(authentication, status 401\)/)).toBeVisible();
+    await accessible(page);
+  });
+
+  await test.step("the right token works, and saving keeps it out of the page", async () => {
+    await page.getByLabel("Token").fill(TOKEN);
+    await page.getByRole("button", { name: "Test connection" }).click();
+    await expect(page.getByText(/The target answered in \d+ ms/)).toBeVisible();
+    await page.getByRole("button", { name: "Save" }).click();
+
+    const card = page.getByRole("listitem", { name: "Ticketing" });
+    await card.getByRole("button", { name: "Test" }).click();
+    await expect(card.getByText("It works")).toBeVisible();
+    await accessible(page);
+    expect(await page.content()).not.toContain(TOKEN);
+  });
+
+  await test.step("the stored credential survives a rename and a reload", async () => {
+    await page.getByRole("link", { name: "Edit" }).click();
+    await expect(page.getByText("Stored. Enter a new value to replace it.")).toBeVisible();
+    await expect(page.getByLabel("Token")).toHaveValue("");
+    await page.getByLabel("Name (required)").fill("Service desk");
+    await page.getByRole("button", { name: "Save" }).click();
+    const card = page.getByRole("listitem", { name: "Service desk" });
+    await expect(card).toBeVisible();
+
+    await page.reload();
+    await card.getByRole("button", { name: "Test" }).click();
+    await expect(card.getByText("It works")).toBeVisible();
+  });
+
+  await test.step("production is separate and empty", async () => {
+    await page.getByLabel("Environment").selectOption({ label: "Production" });
+    await expect(page.getByText("No connections in Production yet")).toBeVisible();
+    await page.getByLabel("Environment").selectOption({ label: "Staging" });
+  });
+
+  await test.step("delete the connection", async () => {
+    const card = page.getByRole("listitem", { name: "Service desk" });
+    await card.getByRole("button", { name: "Delete" }).click();
+    await card.getByRole("button", { name: "Delete it" }).click();
+    await expect(page.getByText("No connections in Staging yet")).toBeVisible();
+  });
+
+  await test.step("sign out closes the screens", async () => {
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("button", { name: "Continue to sign in" })).toBeVisible();
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/sign-in/);
+  });
+
+  expect(crashes).toEqual([]);
+});
