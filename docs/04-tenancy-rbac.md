@@ -85,7 +85,9 @@ Hard rules:
 - No role returns secret values through the API. Only the runtime resolves them.
 - A grant has an optional expiry. Sensitive actions (production promote, device write) need a second approver who is not the requester.
 - Deny wins over allow, and deny exists only for named guard rules.
-- Nobody hands out more than they hold. Granting or revoking a role, and suspending or reactivating a member, require the caller to hold every permission involved, at least as wide in scope, restriction and lifetime (`authz::may_grant`). An organization admin therefore cannot make, demote or suspend an owner.
+- Nobody hands out more than they hold. Granting a role requires the caller to hold every permission in it, at least as wide in scope, restriction and lifetime (`authz::may_grant`).
+- Removing access is easier than giving it, so admins can offboard people. Revoking a role, and suspending or reactivating a member, require the caller to hold only the role's governance permissions (`organization.manage`, `security.policy.manage`); the owner role requires all of it (`authz::may_remove`). An organization admin can therefore offboard a developer, but not an owner or a security administrator.
+- Changes to access are serialised per organization and the caller's own access is read again inside the change, so two concurrent requests cannot both act on rights that one of them is taking away.
 - Nobody changes their own membership or role bindings. Together with the rule above this keeps at least one permanent owner.
 - Service accounts get a scope, an expiry and a role subset; they cannot hold more than their creator.
 

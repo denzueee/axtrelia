@@ -48,7 +48,7 @@ Codes are stable strings, upper snake case, listed in the OpenAPI document. Erro
 | Org structure (built) | `POST /organizations` | authenticated |
 | Org structure (built) | `GET /organizations/{org}`, `GET .../workspaces`, `GET .../workspaces/{ws}/projects`, `GET /organizations/{org}/projects/{project}/environments` | member; lists hold only what the caller can see |
 | Org structure (built) | `POST .../workspaces`, `POST .../workspaces/{ws}/projects`, `POST .../projects/{project}/environments` | `workspace.create`, `project.create`, `project.manage` |
-| Members and roles (built) | `GET`, `POST /organizations/{org}/members`, `POST .../members/{member}/status`, `POST .../members/{member}/role-bindings`, `DELETE .../role-bindings/{binding}` | `organization.manage`, and never beyond the caller's own access (04) |
+| Members and roles (built) | `GET`, `POST /organizations/{org}/members`, `POST .../members/{member}/status`, `POST .../members/{member}/role-bindings`, `DELETE .../role-bindings/{binding}` | `organization.manage`, within the limits in 04. A grant always names `scope_type` (and `scope_id` below the organization) and refuses unknown fields |
 | Invitations | `POST /organizations/{org}/invitations` | `organization.manage` |
 | Catalogue | `GET /connectors` | `organization.view` |
 | Catalogue | `POST /connector-installs` | `organization.manage` |
