@@ -338,6 +338,58 @@ async fn production_runs_only_what_a_second_person_approved() {
     assert!(actions.contains(&"workflow.version".to_string()));
     assert!(actions.contains(&"deployment.request".to_string()));
     assert!(actions.contains(&"deployment.approve".to_string()));
+
+    // What is live and what waits is listed however much newer history there is.
+    rig.version("three").await;
+    let (_, again) = rig.deploy("wsadmin", &rig.production, 2).await;
+    let again = again["data"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        rig.decide("ada", &rig.production, &again, "reject").await.0,
+        StatusCode::OK
+    );
+    let (_, newest) = rig
+        .api
+        .get("ada", &format!("{}/deployments?limit=1", rig.production))
+        .await;
+    let seen: Vec<&str> = newest["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(seen, ["rejected", "active"]);
+}
+
+#[tokio::test]
+async fn two_changes_at_once_are_made_one_after_the_other() {
+    let rig = Rig::new().await;
+    for says in ["two", "three", "four"] {
+        rig.version(says).await;
+    }
+    let (_, first) = rig.deploy("dev", &rig.staging, 1).await;
+    assert_eq!(first["data"]["status"], "active");
+
+    // Two deployments at the same moment: neither fails, and one is live at the end.
+    let (a, b) = tokio::join!(
+        rig.deploy("dev", &rig.staging, 2),
+        rig.deploy("dev", &rig.staging, 3)
+    );
+    assert_eq!(
+        (a.0, b.0),
+        (StatusCode::CREATED, StatusCode::CREATED),
+        "{a:?} {b:?}"
+    );
+    let (_, list) = rig
+        .api
+        .get("ada", &format!("{}/deployments", rig.staging))
+        .await;
+    let live = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["status"] == "active")
+        .count();
+    assert_eq!(live, 1);
 }
 
 #[tokio::test]

@@ -397,6 +397,51 @@ async fn a_run_uses_the_deployed_version_and_production_runs_nothing_else() {
     assert_eq!(stored["nodes"]["only"]["output"]["text"], "one");
 }
 
+#[tokio::test]
+async fn a_repeated_start_is_the_same_run_even_when_nothing_is_live_any_more() {
+    let db = TestDb::start().await;
+    let org = Org::new(&db, "ada").await;
+    let wf = workflow(&db, &org, "alarm").await;
+    version(&db, &org, wf, "draft").await;
+    let bob = org.colleague(&db, "bob").await;
+    let bob_acts = Actor {
+        user: Some(bob),
+        request_id: Some("req_bob"),
+    };
+    let mut tx = begin(&db.app, &org.ctx).await.unwrap();
+    let asked = request_deployment(&mut tx, org.id, org.production, wf, 1, "", org.actor())
+        .await
+        .unwrap();
+    approve(&mut tx, org.id, org.production, asked.id, bob, bob_acts)
+        .await
+        .unwrap();
+    let input = json!({});
+    let new = |key| NewExecution {
+        environment: org.production,
+        workflow: wf,
+        input: &input,
+        idempotency_key: key,
+    };
+    let (first, created) = start_execution(&mut tx, org.id, &new(Some("evt-1")), org.actor())
+        .await
+        .unwrap();
+    assert!(created);
+
+    // Whatever happens to the deployment, the retry of that delivery is that run, while a new
+    // delivery is refused.
+    sqlx::query("UPDATE deployments SET status = 'superseded' WHERE id = $1")
+        .bind(asked.id.0)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let (again, created) = start_execution(&mut tx, org.id, &new(Some("evt-1")), org.actor())
+        .await
+        .unwrap();
+    assert_eq!((again.id, created), (first.id, false));
+    let other = start_execution(&mut tx, org.id, &new(Some("evt-2")), org.actor()).await;
+    assert!(matches!(other, Err(WorkflowError::NotDeployed)));
+}
+
 async fn sqlx_definition(
     tx: &mut sqlx::PgConnection,
     id: shared_kernel::ExecutionId,

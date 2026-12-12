@@ -140,7 +140,7 @@ fn deployment_of(row: &PgRow) -> Result<Deployment, WorkflowError> {
     })
 }
 
-/// Keeps the draft as the next version. The draft must still be a definition that can run.
+/// Keeps the draft as the next version, exactly as it is.
 pub async fn create_version(
     conn: &mut PgConnection,
     organization: OrganizationId,
@@ -260,6 +260,41 @@ async fn needs_approval(
     Ok(kind == "production")
 }
 
+/// Takes the row of the workflow, so changes to what runs where are made one after the other:
+/// two at once would each demote the active deployment and then both try to add one. Always
+/// taken before any deployment row, so two of them cannot wait on each other.
+async fn lock_workflow(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+    workflow: WorkflowId,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT id FROM workflows WHERE organization_id = $1 AND id = $2 FOR UPDATE")
+        .bind(organization.0)
+        .bind(workflow.0)
+        .fetch_one(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// The same lock, for a change that starts from one of its deployments.
+async fn lock_workflow_of(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+    environment: EnvironmentId,
+    id: DeploymentId,
+) -> Result<(), sqlx::Error> {
+    let workflow: Uuid = sqlx::query_scalar(
+        "SELECT workflow_id FROM deployments
+          WHERE organization_id = $1 AND environment_id = $2 AND id = $3",
+    )
+    .bind(organization.0)
+    .bind(environment.0)
+    .bind(id.0)
+    .fetch_one(&mut *conn)
+    .await?;
+    lock_workflow(conn, organization, WorkflowId(workflow)).await
+}
+
 /// Asks to put a version to work in an environment. Outside production it is active at once
 /// and replaces the one that was; in production it waits for another person to approve it.
 pub async fn request_deployment(
@@ -271,6 +306,7 @@ pub async fn request_deployment(
     note: &str,
     actor: Actor<'_>,
 ) -> Result<Deployment, ReleaseError> {
+    lock_workflow(conn, organization, workflow).await?;
     let waits = needs_approval(conn, organization, environment, workflow).await?;
     let version_id: Uuid = sqlx::query_scalar(
         "SELECT id FROM workflow_versions
@@ -367,7 +403,9 @@ pub async fn get_deployment(
     deployment_of(&row)
 }
 
-/// Newest first, of one workflow or of every workflow of the environment.
+/// Newest first, of one workflow or of every workflow of the environment. `limit` counts the
+/// newest; the live and the waiting ones are always there, however old, because what runs
+/// cannot depend on how busy the history is.
 pub async fn list_deployments(
     conn: &mut PgConnection,
     organization: OrganizationId,
@@ -382,7 +420,12 @@ pub async fn list_deployments(
             ON v.organization_id = d.organization_id AND v.id = d.version_id
           WHERE d.organization_id = $1 AND d.environment_id = $2
             AND ($3::uuid IS NULL OR d.workflow_id = $3)
-          ORDER BY d.requested_at DESC, d.id DESC LIMIT $4"
+            AND (d.status IN ('active', 'pending_approval') OR d.id IN (
+                  SELECT n.id FROM deployments n
+                   WHERE n.organization_id = $1 AND n.environment_id = $2
+                     AND ($3::uuid IS NULL OR n.workflow_id = $3)
+                   ORDER BY n.requested_at DESC, n.id DESC LIMIT $4))
+          ORDER BY d.requested_at DESC, d.id DESC"
     ))
     .bind(organization.0)
     .bind(environment.0)
@@ -402,6 +445,7 @@ async fn lock_pending(
     environment: EnvironmentId,
     id: DeploymentId,
 ) -> Result<Deployment, ReleaseError> {
+    lock_workflow_of(conn, organization, environment, id).await?;
     sqlx::query(
         "SELECT id FROM deployments
           WHERE organization_id = $1 AND environment_id = $2 AND id = $3 FOR UPDATE",
@@ -513,6 +557,7 @@ pub async fn rollback(
     by: UserId,
     actor: Actor<'_>,
 ) -> Result<Deployment, ReleaseError> {
+    lock_workflow_of(conn, organization, environment, id).await?;
     sqlx::query(
         "SELECT id FROM deployments
           WHERE organization_id = $1 AND environment_id = $2 AND id = $3 FOR UPDATE",

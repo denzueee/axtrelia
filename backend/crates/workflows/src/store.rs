@@ -92,6 +92,28 @@ pub struct NewExecution<'a> {
     pub idempotency_key: Option<&'a str>,
 }
 
+/// Whether a run was already accepted under the delivery key of this start.
+async fn key_taken(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+    new: &NewExecution<'_>,
+) -> Result<bool, WorkflowError> {
+    let Some(key) = new.idempotency_key else {
+        return Ok(false);
+    };
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM executions
+          WHERE organization_id = $1 AND environment_id = $2 AND workflow_id = $3
+            AND idempotency_key = $4)",
+    )
+    .bind(organization.0)
+    .bind(new.environment.0)
+    .bind(new.workflow.0)
+    .bind(key)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
 pub(crate) async fn record(
     conn: &mut PgConnection,
     organization: OrganizationId,
@@ -359,7 +381,14 @@ pub async fn start_execution(
     .await?;
     let (definition, version) = match deployed {
         Some((definition, number)) => (definition, Some(number)),
-        None if kind == "production" => return Err(WorkflowError::NotDeployed),
+        None if kind == "production" => {
+            // A retry of a run that was accepted is that run, whatever happened to the
+            // deployment since; only a new start is refused.
+            if !key_taken(conn, organization, new).await? {
+                return Err(WorkflowError::NotDeployed);
+            }
+            (draft, None)
+        }
         None => (draft, None),
     };
     let id = ExecutionId::new();

@@ -51,7 +51,7 @@ CREATE POLICY tenant_isolation ON projects
 -- which version runs in one environment: `pending_approval` (production only), `active`,
 -- `superseded`, `rejected` or `rolled_back`. At most one deployment per workflow and environment
 -- is active and at most one waits, both enforced by unique partial indexes. A rollback adds a new
--- active row with `rollback_of`, so the history is only ever appended to. `executions.version_number`
+-- active row with `rollback_of`, so while the workflow exists the history is only ever appended to (deleting a workflow or an environment takes its versions and deployments with it; the audit log keeps who requested, approved and rolled back). `executions.version_number`
 -- names the version a run used; it is empty for a run of the draft.
 -- deliveries: see backend/migrations/0006_notifications.up.sql. One row per message sent through
 -- a channel (a connection), by a run (execution and node) or a test, in state accepted, sent or

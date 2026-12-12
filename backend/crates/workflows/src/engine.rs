@@ -14,8 +14,6 @@ use futures_util::StreamExt;
 use futures_util::stream;
 use serde_json::{Map, Value, json};
 
-/// Runs that are picked up again at the same time.
-const RECOVER_AT_ONCE: usize = 8;
 use shared_infra::db::{RlsContext, begin, begin_tenant};
 use shared_kernel::{EnvironmentId, ExecutionId, OrganizationId, TenantContext};
 use sqlx::PgPool;
@@ -27,6 +25,9 @@ use crate::eval::compare;
 use crate::store::{
     Actor, Execution, Failure, NewExecution, Status, Step, record, start_execution, step_of,
 };
+
+/// Runs that are picked up again at the same time.
+const RECOVER_AT_ONCE: usize = 8;
 
 /// The most a step may output. Later steps read it from the database, so a larger one fails.
 const MAX_STEP_BYTES: usize = 64 * 1024;
