@@ -53,7 +53,7 @@ Platform Super Admin is a platform-operator role outside tenants and has no data
 
 `resource.action` names. The catalogue lives in code and is exported to the UI; custom roles pick from it and cannot invent entries.
 
-organization.view, organization.manage, workspace.create, workspace.delete, project.create, project.manage, connection.view, connection.create, connection.update, connection.delete, connection.test, secret.view_metadata, secret.manage, integration.design, integration.test, integration.publish, workflow.execute, workflow.approve, deployment.create, deployment.promote, deployment.rollback, device.view, device.manage, device.command.read, device.command.write, api.publish, api.consumer.manage, notification.manage, notification.test, audit.view, security.policy.manage.
+organization.view, organization.manage, workspace.create, workspace.delete, project.create, project.manage, connection.view, connection.create, connection.update, connection.delete, connection.test, secret.view_metadata, secret.manage, integration.design, integration.test, integration.publish, workflow.view, workflow.execute, workflow.approve, deployment.create, deployment.promote, deployment.rollback, device.view, device.manage, device.command.read, device.command.write, api.publish, api.consumer.manage, notification.manage, notification.test, audit.view, security.policy.manage.
 
 ## Matrix (D = default grant, - = none, S = scoped, e.g. non-production only)
 
@@ -66,6 +66,7 @@ organization.view, organization.manage, workspace.create, workspace.delete, proj
 | secret.manage | D | - | D | S | - | D | - | - |
 | integration.design | D | D | D | D | - | - | - | - |
 | integration.publish | D | D | D | S (non-prod) | - | - | - | - |
+| workflow.view | D | D | D | D | D | - | D | D |
 | workflow.execute | D | D | D | S | D | - | - | - |
 | workflow.approve | D | - | D | - | - | D | - | - |
 | deployment.create | D | D | D | S (non-prod) | - | - | - | - |

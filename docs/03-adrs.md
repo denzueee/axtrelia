@@ -38,6 +38,7 @@ Format: context, decision, alternatives, consequences, status. Status: **accepte
 - Decision `[rec]`: small custom durable engine. Execution state is persisted per node step; side effects use idempotency keys; retries and timeouts live in one shared policy module.
 - Alternatives: Temporal (powerful, heavy to run, offline edge not its target `[unverified]`), n8n or Node-RED embedding (licence and multi-tenancy limits `[unverified]`).
 - Consequences: we own correctness. Mandatory chaos tests (kill mid-step, duplicate delivery). Node set stays small. No arbitrary code node in MVP.
+- Built in M5 and tested as described: [spike note](research/2026-12-12-workflow-durability.md). Nodes: read a data point, condition, map, call. No loops yet.
 
 ## ADR-007 Organization equals tenant
 - Decision: Account (billing owner) contains one or more Organizations. Organization is the tenant and the isolation boundary. Workspace, project and environment are inside it.

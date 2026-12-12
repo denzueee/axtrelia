@@ -40,6 +40,7 @@ catalogue! {
     INTEGRATION_DESIGN = "integration.design",
     INTEGRATION_TEST = "integration.test",
     INTEGRATION_PUBLISH = "integration.publish",
+    WORKFLOW_VIEW = "workflow.view",
     WORKFLOW_EXECUTE = "workflow.execute",
     WORKFLOW_APPROVE = "workflow.approve",
     DEPLOYMENT_CREATE = "deployment.create",

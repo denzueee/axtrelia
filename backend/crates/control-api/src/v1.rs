@@ -1,15 +1,16 @@
 //! Version 1 of the public API. Every route is declared in [`api`] together with the access
 //! it requires.
 
-mod connections;
+pub(crate) mod connections;
 mod devices;
 mod members;
+mod workflows;
 
 use authz::EnvironmentKind;
 use authz::permissions::{
     CONNECTION_CREATE, CONNECTION_DELETE, CONNECTION_TEST, CONNECTION_UPDATE, CONNECTION_VIEW,
-    DEVICE_COMMAND_READ, DEVICE_MANAGE, DEVICE_VIEW, ORGANIZATION_MANAGE, PROJECT_CREATE,
-    PROJECT_MANAGE, WORKSPACE_CREATE,
+    DEVICE_COMMAND_READ, DEVICE_MANAGE, DEVICE_VIEW, INTEGRATION_DESIGN, ORGANIZATION_MANAGE,
+    PROJECT_CREATE, PROJECT_MANAGE, WORKFLOW_EXECUTE, WORKFLOW_VIEW, WORKSPACE_CREATE,
 };
 use axum::Router;
 use axum::extract::State;
@@ -51,6 +52,14 @@ const DATA_POINT: &str =
     "/organizations/{org}/projects/{project}/environments/{env}/data-points/{point}";
 const DATA_POINT_READ: &str =
     "/organizations/{org}/projects/{project}/environments/{env}/data-points/{point}/read";
+
+const WORKFLOWS: &str = "/organizations/{org}/projects/{project}/workflows";
+const WORKFLOW: &str = "/organizations/{org}/projects/{project}/workflows/{workflow}";
+const RUN: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/workflows/{workflow}/run";
+const EXECUTIONS: &str = "/organizations/{org}/projects/{project}/environments/{env}/executions";
+const EXECUTION: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/executions/{execution}";
 
 /// The declaration of every endpoint. Adding one here is the only way to add one.
 pub fn api(state: AppState) -> ApiRouter {
@@ -130,6 +139,33 @@ pub fn api(state: AppState) -> ApiRouter {
             Requires(DEVICE_COMMAND_READ),
             devices::read_point,
         )
+        .endpoint(Get, WORKFLOWS, Requires(WORKFLOW_VIEW), workflows::list)
+        .endpoint(
+            Post,
+            WORKFLOWS,
+            Requires(INTEGRATION_DESIGN),
+            workflows::create,
+        )
+        .endpoint(Get, WORKFLOW, Requires(WORKFLOW_VIEW), workflows::get)
+        .endpoint(
+            Patch,
+            WORKFLOW,
+            Requires(INTEGRATION_DESIGN),
+            workflows::update,
+        )
+        .endpoint(Post, RUN, Requires(WORKFLOW_EXECUTE), workflows::run)
+        .endpoint(
+            Get,
+            EXECUTIONS,
+            Requires(WORKFLOW_VIEW),
+            workflows::list_executions,
+        )
+        .endpoint(
+            Get,
+            EXECUTION,
+            Requires(WORKFLOW_VIEW),
+            workflows::get_execution,
+        )
         // Deletions come last: the generated tests call the routes in this order.
         .endpoint(
             Delete,
@@ -142,6 +178,13 @@ pub fn api(state: AppState) -> ApiRouter {
             ASSET,
             Requires(DEVICE_MANAGE),
             devices::delete_asset,
+        )
+        // Its runs go with a workflow.
+        .endpoint(
+            Delete,
+            WORKFLOW,
+            Requires(INTEGRATION_DESIGN),
+            workflows::delete,
         )
         // A connection that data points read through cannot be removed, so it goes after them.
         .endpoint(

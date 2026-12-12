@@ -9,8 +9,11 @@ import { Connections } from "./pages/Connections.tsx";
 import { Devices } from "./pages/Devices.tsx";
 import { Enter } from "./pages/Enter.tsx";
 import { PointForm } from "./pages/PointForm.tsx";
+import { RunDetail, Runs } from "./pages/Runs.tsx";
 import { Callback, SignIn } from "./pages/SignIn.tsx";
 import { Welcome } from "./pages/Welcome.tsx";
+import { WorkflowForm } from "./pages/WorkflowForm.tsx";
+import { Workflows } from "./pages/Workflows.tsx";
 import { useServices } from "./services.ts";
 
 /**
@@ -53,6 +56,11 @@ export function App() {
           <Route path="devices/:asset" element={<AssetForm />} />
           <Route path="devices/:asset/points/new" element={<PointForm />} />
           <Route path="devices/:asset/points/:point" element={<PointForm />} />
+          <Route path="workflows" element={<Workflows />} />
+          <Route path="workflows/new" element={<WorkflowForm />} />
+          <Route path="workflows/:workflow" element={<WorkflowForm />} />
+          <Route path="runs" element={<Runs />} />
+          <Route path="runs/:execution" element={<RunDetail />} />
         </Route>
       </Route>
       <Route

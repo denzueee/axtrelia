@@ -252,6 +252,20 @@ const ISSUES: Record<string, string> = {
   maximum: "Too large.",
   enum: "Not one of the choices.",
   type: "Wrong kind of value.",
+  has_a_cycle: "The workflow loops back on itself. A run must always end.",
+  no_such_node: "Goes to a node that is not defined.",
+  not_reachable_from_start: "Nothing leads to this node from the start.",
+  refers_to_a_node_that_has_not_run: "Uses the result of a node that may not have run by now.",
+  not_a_reference: 'A reference must be {"$ref": "/node/field"}.',
+  idempotency_key_is_set_by_the_engine: "Leave the idempotency key out: each run sets its own.",
+  invalid_node_id:
+    "A node id is lower case letters, digits and underscores, starting with a letter.",
+  too_many_nodes: "At most 50 nodes.",
+  too_large: "Too large.",
+  too_deep: "Nested too deeply.",
+  no_nodes: "Add at least one node.",
+  must_be_an_object: "Must be a JSON object.",
+  must_be_1_to_200_plain_characters: "Use 1 to 200 plain characters.",
 };
 
 export const issueText = (issue: string) => ISSUES[issue] ?? `Refused (${issue}).`;

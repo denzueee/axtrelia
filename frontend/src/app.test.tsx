@@ -1,5 +1,5 @@
 /** The screens together, against a stand-in API. */
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -573,5 +573,216 @@ describe("devices", () => {
 
     await screen.findByText("data points still read through it");
     expect(screen.getByRole("listitem", { name: "Chiller PLC" })).toBeTruthy();
+  });
+});
+
+describe("workflows and runs", () => {
+  const WORKFLOWS = "/o/org_1/p/prj_1/e/env_1/workflows";
+  const RUNS = "/o/org_1/p/prj_1/e/env_1/runs";
+  const PROJECT = "/organizations/org_1/projects/prj_1";
+  const ENV = `${PROJECT}/environments/env_1`;
+
+  const alarm = {
+    id: "wfl_1",
+    project_id: "prj_1",
+    project: "prj_1",
+    name: "Too hot",
+    description: "Tell the service desk",
+    definition: {
+      start: "read",
+      nodes: {
+        read: { type: "read_point", asset: "Chiller 1", data_point: "Supply", next: "check" },
+        check: {
+          type: "condition",
+          left: { $ref: "/read/value" },
+          op: "gt",
+          right: { $ref: "/input/limit" },
+          then: "tell",
+        },
+        tell: {
+          type: "call",
+          connection: "Service desk",
+          operation: "send",
+          input: { method: "POST", path: "/tickets" },
+        },
+      },
+    },
+  } satisfies FakeData["workflows"][number];
+  const data = (): Partial<FakeData> => ({ ...seeded(), workflows: [alarm] });
+
+  test("leads from the sidebar and starts empty", async () => {
+    const { user } = open(BASE);
+    await user.click(await screen.findByRole("link", { name: "Workflows" }));
+    await screen.findByText("No workflows yet");
+    expect(path()).toBe(WORKFLOWS);
+    await user.click(screen.getByRole("link", { name: "Runs" }));
+    await screen.findByText("No runs in Staging yet");
+  });
+
+  test("shows a workflow as the steps a run takes, in order", async () => {
+    open(WORKFLOWS, data());
+    const flow = await screen.findByRole("list", { name: "Steps of Too hot" });
+    const ids = within(flow)
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector("strong")?.textContent);
+    expect(ids).toEqual(["read", "check", "tell"]);
+    expect(within(flow).getByText("Chiller 1 / Supply")).toBeTruthy();
+    expect(within(flow).getByText("/read/value gt /input/limit")).toBeTruthy();
+    expect(within(flow).getByText("Ends here")).toBeTruthy();
+  });
+
+  test("starts a run with its input and lands on the run", async () => {
+    const { user, writes } = open(WORKFLOWS, data());
+
+    await user.click(await button("Run in Staging"));
+    fireEvent.change(await input(/Input for this run/), { target: { value: '{"limit": 30}' } });
+    await user.click(await button("Start run"));
+
+    await screen.findByRole("heading", { name: "Too hot" });
+    expect(path()).toBe(`${RUNS}/exe_1`);
+    expect(writes()).toEqual([
+      { method: "POST", path: `${ENV}/workflows/wfl_1/run`, body: { input: { limit: 30 } } },
+    ]);
+    const steps = await screen.findByRole("region", { name: "Steps" });
+    expect(within(steps).getAllByText("Succeeded")).toHaveLength(3);
+    expect(within(steps).getByText("Output of read")).toBeTruthy();
+  });
+
+  test("refuses an input that is not a JSON object before asking the server", async () => {
+    const { user, writes } = open(WORKFLOWS, data());
+    await user.click(await button("Run in Staging"));
+
+    fireEvent.change(await input(/Input for this run/), { target: { value: "[1, 2]" } });
+    await user.click(await button("Start run"));
+    await screen.findByText("Must be a JSON object.");
+    fireEvent.change(await input(/Input for this run/), { target: { value: "{nope" } });
+    await user.click(await button("Start run"));
+    await screen.findByText("This is not valid JSON.");
+
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("shows why a run failed, and which step", async () => {
+    const { user, api } = open(WORKFLOWS, data());
+    api.answerRuns("failed");
+
+    await user.click(await button("Run in Staging"));
+    await user.click(await button("Start run"));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("the connection does not allow writes")).toBeTruthy();
+    expect(within(alert).getByText("authorization")).toBeTruthy();
+    const steps = await screen.findByRole("region", { name: "Steps" });
+    expect(within(steps).getByText("Failed")).toBeTruthy();
+  });
+
+  test("lists runs with their state and keeps the section across environments", async () => {
+    const { user, api } = open(WORKFLOWS, data());
+    await user.click(await button("Run in Staging"));
+    await user.click(await button("Start run"));
+    await screen.findByRole("region", { name: "Steps" });
+    expect(api.data.executions).toHaveLength(1);
+
+    await user.click(screen.getByRole("link", { name: "Runs" }));
+    const row = (await screen.findByRole("row", { name: /Too hot/ })) as HTMLElement;
+    expect(within(row).getByText("Succeeded")).toBeTruthy();
+
+    await user.selectOptions(await input("Environment"), "env_2");
+    await screen.findByText("No runs in Production yet");
+    expect(path()).toBe("/o/org_1/p/prj_1/e/env_2/runs");
+  });
+
+  test("a run that is still going is asked about again", async () => {
+    const { user, api } = open(WORKFLOWS, data());
+    api.answerRuns("running");
+    await user.click(await button("Run in Staging"));
+    await user.click(await button("Start run"));
+    const steps = await screen.findByRole("region", { name: "Steps" });
+    expect(within(steps).getAllByText("Running").length).toBeGreaterThan(0);
+
+    api.data.executions[0]!.status = "succeeded";
+    api.data.executions[0]!.steps.forEach((s) => (s.status = "succeeded"));
+    await waitFor(
+      () =>
+        expect(
+          within(screen.getByRole("region", { name: "Steps" })).queryByText("Running"),
+        ).toBeNull(),
+      { timeout: 3000 },
+    );
+  });
+
+  test("creates a workflow from the starter and shows its flow while you edit", async () => {
+    const { user, writes } = open(`${WORKFLOWS}/new`);
+    await user.type(await input(/^Name/), "Too hot");
+    expect(screen.getByRole("list", { name: "Flow of this definition" })).toBeTruthy();
+
+    await user.click(await button("Save"));
+
+    await screen.findByText("No workflows yet", {}, { timeout: 100 }).catch(() => undefined);
+    await waitFor(() => expect(path()).toBe(WORKFLOWS));
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]).toMatchObject({ method: "POST", path: `${PROJECT}/workflows` });
+    await screen.findByRole("listitem", { name: "Too hot" });
+  });
+
+  test("puts the server's reasons on the places they concern", async () => {
+    const { user, api, writes } = open(`${WORKFLOWS}/new`);
+    api.failNext(
+      "POST",
+      "/workflows",
+      new ApiError(
+        422,
+        "VALIDATION_FAILED",
+        "Some values are not valid.",
+        [
+          { field: "definition/nodes/check/then", issue: "no_such_node" },
+          { field: "definition/nodes/tell/input", issue: "idempotency_key_is_set_by_the_engine" },
+          { field: "name", issue: "required" },
+        ],
+        "req_9",
+      ),
+    );
+    await user.type(await input(/^Name/), "x");
+    await user.click(await button("Save"));
+
+    const alert = await screen.findByText("This workflow cannot run yet:");
+    const box = alert.parentElement as HTMLElement;
+    expect(within(box).getByText("check › then: Goes to a node that is not defined.")).toBeTruthy();
+    expect(within(box).getByText(/tell › input: Leave the idempotency key out/)).toBeTruthy();
+    expect(screen.getByText("Required.")).toBeTruthy();
+    expect(path()).toBe(`${WORKFLOWS}/new`);
+    expect(writes()).toHaveLength(1);
+  });
+
+  test("does not send a definition that is not JSON", async () => {
+    const { user, writes } = open(`${WORKFLOWS}/new`);
+    await user.type(await input(/^Name/), "x");
+    fireEvent.change(await input(/^Definition/), { target: { value: "{ nope" } });
+    expect(screen.getByText("The flow shows once the JSON is valid.")).toBeTruthy();
+
+    await user.click(await button("Save"));
+
+    await screen.findByText("This is not valid JSON.");
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("edits a workflow and deletes it only after a second press", async () => {
+    const { user, writes } = open(`${WORKFLOWS}/wfl_1`, data());
+    const description = await input(/^Description/);
+    await user.clear(description);
+    await user.type(description, "Page someone");
+    await user.click(await button("Save"));
+    await screen.findByRole("listitem", { name: "Too hot" });
+    expect(writes()[0]).toMatchObject({
+      method: "PATCH",
+      path: `${PROJECT}/workflows/wfl_1`,
+      body: { name: "Too hot", description: "Page someone" },
+    });
+
+    await user.click(await button("Delete Too hot"));
+    expect(writes()).toHaveLength(1);
+    await user.click(await button("Delete it"));
+    await screen.findByText("No workflows yet");
+    expect(writes().map((call) => call.method)).toEqual(["PATCH", "DELETE"]);
   });
 });

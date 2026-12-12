@@ -46,7 +46,7 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 
 | # | Screen | Route | Permission | API calls |
 |---|---|---|---|---|
-| 09 | [Workflows](../design/exports/09-workflows.png) | `/projects/{project}/workflows` | `integration.design` to create | `GET`, `POST /workflows` |
+| 09 | [Workflows](../design/exports/09-workflows.png) | `/projects/{project}/workflows` | `workflow.view`; `integration.design` to create | built: `GET`, `POST /projects/{project}/workflows`, `PATCH`, `DELETE .../{workflow}`, `POST {env}/workflows/{workflow}/run`. The built screen lists each workflow with its steps in order and edits the definition as JSON beside the flow; the drawn node canvas is the designer, screen 10 |
 | 10 | [Workflow designer](../design/exports/10-workflow-designer.png) | `/projects/{project}/workflows/{workflow}` | `integration.design`, `integration.test`, `deployment.create` | `POST /workflows/{id}/versions`, `.../test`, `POST /deployments` |
 | 14 | [Connections](../design/exports/14-connections.png) | `/projects/{project}/connections` | `connection.view`, `connection.test` to test | built: `GET {env}/connections`, `POST {env}/connections/{connection}/test` |
 | 15 | [New connection](../design/exports/15-new-connection.png) | `/projects/{project}/connections/new` | `connection.create`, `connection.test`, `secret.manage` for credentials | built: `GET /organizations/{org}/connectors`, `POST {env}/connections/test`, `POST {env}/connections` |
@@ -56,8 +56,8 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 
 | # | Screen | Route | Permission | API calls |
 |---|---|---|---|---|
-| 11 | [Runs](../design/exports/11-runs.png) | `/projects/{project}/runs` | not decided, see below | `GET /executions` |
-| 12 | [Run](../design/exports/12-run.png) | `/projects/{project}/runs/{run}` | not decided, see below | `GET /executions/{run}` |
+| 11 | [Runs](../design/exports/11-runs.png) | `/projects/{project}/runs` | `workflow.view` | built: `GET {env}/executions`; refreshes while a run is going |
+| 12 | [Run](../design/exports/12-run.png) | `/projects/{project}/runs/{run}` | `workflow.view` | built: `GET {env}/executions/{run}`: every step with its input, output and error |
 | 13 | [Deployments](../design/exports/13-deployments.png) | `/projects/{project}/deployments` | `deployment.create`, `deployment.promote` to request production, `workflow.approve`, `deployment.rollback` | `POST /deployments`, `.../approve`, `.../rollback` |
 
 ### Govern
@@ -115,7 +115,7 @@ Light is the default and [dark](../design/exports/20-dashboard-dark.png) follows
 
 ## Gaps found while drawing
 
-1. 07 says executions are read with `workflow.execute` or a "read scope" and alerts are handled with an "operator scope", but the catalogue in 04 and the `authz` crate has neither scope. Screens 08, 11 and 12 need both to be defined first, in one place.
+1. Alerts are handled with an "operator scope" that the catalogue in 04 and the `authz` crate do not have; screen 08 needs it defined first. (Reading workflows and runs is settled: `workflow.view`.)
 2. The Dashboard and Device screens need reading history, which no endpoint in 07 provides yet. The built Devices screen shows only a reading taken on demand, and says "Not read yet" until then.
 3. Renaming and deleting an organization are drawn in Settings and have no endpoint.
 4. The app cannot ask what the caller is allowed to do, so it shows every control and reports the `403`. Hiding controls needs the effective permissions for a scope, from `GET /me` or an endpoint of their own.

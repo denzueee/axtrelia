@@ -8,22 +8,22 @@ use audit::{AuditEvent, Outcome};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use connector_sdk::host::{self, ConnectFailure};
-use connector_sdk::{ConnectCtx, Egress, OpCtx, OperationKind};
+use connector_sdk::OperationKind;
 use devices::{Actor, Asset, DataPoint, NewDataPoint, PointChange};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use shared_infra::db::begin;
-use shared_kernel::{AppError, AssetId, ConnectionId, DataPointId, TenantContext};
+use shared_kernel::{AppError, AssetId, ConnectionId, DataPointId};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::connections::{TEST_DEADLINE, connector, environment, holds_nul, keyring, to_secrets};
+use super::connections::{connector, environment, holds_nul, keyring, to_secrets};
 use crate::access::Tenant;
 use crate::caller::Caller;
 use crate::error::{ApiError, REQUEST_ID, current_request_id, ok};
 use crate::http::AppState;
 use crate::input::{ApiJson, clean_name, invalid};
+use crate::runtime::{Operation, operate};
 
 /// Larger readings are summarised: a screen needs the value, not a megabyte of output.
 const MAX_OUTPUT: usize = 64 * 1024;
@@ -444,38 +444,18 @@ pub async fn read_point(
     let user = caller.user.id.0;
     let task = async move {
         let started = StdInstant::now();
-        let context = TenantContext::from_authenticated(tenant.organization);
-        let op = OpCtx::new(context, tokio::time::Instant::now() + TEST_DEADLINE);
-        let connect = ConnectCtx {
-            tenant: context,
+        // A reading never writes, whatever the connection allows.
+        let result = operate(Operation {
+            connector,
+            organization: tenant.organization,
+            private_egress: state.private_egress,
             secrets,
-            egress: if state.private_egress {
-                Egress::PrivateAllowed
-            } else {
-                Egress::Public
-            },
-        };
-        let result = match host::connect(connector.as_ref(), &op, connect, connection.config).await
-        {
-            Err(ConnectFailure::Config(_)) => Err(connector_sdk::ConnectorError::new(
-                connector_sdk::ErrorClass::Schema,
-                "the connection's settings are not valid any more",
-            )),
-            Err(ConnectFailure::Connector(error)) => Err(error),
-            Ok(session) => {
-                let output = host::execute(
-                    connector.manifest(),
-                    session.as_ref(),
-                    &op,
-                    &point.operation,
-                    point.input.clone(),
-                )
-                .await;
-                // A device that does not take the goodbye does not change the reading.
-                let _ = host::close(session.as_ref()).await;
-                output
-            }
-        };
+            config: connection.config,
+            writes: false,
+            name: point.operation.clone(),
+            input: point.input.clone(),
+        })
+        .await;
         let outcome = if result.is_ok() {
             Outcome::Allowed
         } else {

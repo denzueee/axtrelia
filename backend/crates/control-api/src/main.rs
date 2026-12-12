@@ -85,6 +85,8 @@ async fn serve() -> Result<(), String> {
         .with_connectors(connectors)
         .with_keyring(keyring)
         .with_private_egress(cfg.allow_private_egress);
+    // Runs that a restart or a crash cut off go on where they stopped.
+    let _recovery = state.spawn_recovery(std::time::Duration::from_secs(15));
     axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await

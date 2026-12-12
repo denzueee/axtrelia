@@ -39,6 +39,7 @@ pub struct RlsContext {
     subject: Option<String>,
     user_id: Option<Uuid>,
     organization: Option<TenantContext>,
+    dispatcher: bool,
 }
 
 impl RlsContext {
@@ -57,6 +58,7 @@ impl RlsContext {
             subject: Some(subject.into()),
             user_id: Some(user_id),
             organization: None,
+            dispatcher: false,
         }
     }
 
@@ -66,6 +68,17 @@ impl RlsContext {
             subject: Some(subject.into()),
             user_id: Some(user_id),
             organization: Some(ctx),
+            dispatcher: false,
+        }
+    }
+
+    /// The runtime looking for work that was left unfinished, across organizations. A policy on
+    /// `executions` lets this scope read that table and nothing else; what it finds is only used
+    /// to pick the organization whose own context then does the work.
+    pub fn dispatcher() -> Self {
+        Self {
+            dispatcher: true,
+            ..Self::default()
         }
     }
 
@@ -86,12 +99,16 @@ pub async fn begin(
     ctx: &RlsContext,
 ) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let settings: [(&str, Option<String>); 3] = [
+    let settings: [(&str, Option<String>); 4] = [
         ("app.subject", ctx.subject.clone()),
         ("app.user_id", ctx.user_id.map(|u| u.to_string())),
         (
             "app.organization_id",
             ctx.organization.map(|c| c.organization_id().to_string()),
+        ),
+        (
+            "app.scope",
+            ctx.dispatcher.then(|| "dispatcher".to_string()),
         ),
     ];
     for (name, value) in settings {

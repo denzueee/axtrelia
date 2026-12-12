@@ -541,3 +541,82 @@ fieldset.field > .error {
 .reading-unit {
   color: var(--text-muted);
 }
+
+/* workflows and runs */
+.code,
+.json {
+  font: 400 13px/1.5 var(--font-mono);
+}
+.code {
+  width: 100%;
+  tab-size: 2;
+}
+.json {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-control);
+  overflow-x: auto;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .split {
+    grid-template-columns: 1fr;
+  }
+}
+.flow,
+.steps {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.flow-node,
+.step {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+}
+.step {
+  display: block;
+}
+.flow-kind {
+  min-width: 56px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  font: 600 12px var(--font-sans, inherit);
+  text-align: center;
+}
+.runform {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 0 0 12px;
+}
+.facts dt {
+  color: var(--text-muted);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.step summary {
+  min-height: 28px;
+  padding-block: 4px;
+  cursor: pointer;
+}

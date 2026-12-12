@@ -21,6 +21,7 @@ import {
 import { useLoad } from "../lib/useLoad.ts";
 import { useServices } from "../services.ts";
 import { devicesPath } from "../lib/devices.ts";
+import { runsPath, workflowsPath } from "../lib/workflows.ts";
 import { ErrorNotice, Loading, Logo } from "./ui.tsx";
 
 export interface Tenant {
@@ -35,7 +36,13 @@ export function Shell() {
   const { api, auth } = useServices();
   const navigate = useNavigate();
   // Switching environment keeps the section you are in.
-  const inDevices = useLocation().pathname.split("/")[7] === "devices";
+  const section = useLocation().pathname.split("/")[7];
+  const sections: Record<string, typeof connectionsPath> = {
+    devices: devicesPath,
+    workflows: workflowsPath,
+    runs: runsPath,
+  };
+  const pathOfSection = (section && sections[section]) || connectionsPath;
   const { org = "", project: projectId = "", env = "" } = useParams();
   const load = useLoad(`${org}/${projectId}`, async () => {
     const [{ me, organizations }, tree, environments] = await Promise.all([
@@ -106,8 +113,10 @@ export function Shell() {
         </div>
         <p className="group">Build</p>
         <NavLink to={connectionsPath(org, project.id, environment.id)}>Connections</NavLink>
-        <p className="group">Monitor</p>
+        <NavLink to={workflowsPath(org, project.id, environment.id)}>Workflows</NavLink>
+        <p className="group">Operate</p>
         <NavLink to={devicesPath(org, project.id, environment.id)}>Devices</NavLink>
+        <NavLink to={runsPath(org, project.id, environment.id)}>Runs</NavLink>
         <div className="user">
           <span>{me.user.display_name ?? "Signed in"}</span>
           <button type="button" className="button button-nav" onClick={() => void auth.signOut()}>
@@ -124,11 +133,7 @@ export function Shell() {
             Environment
             <select
               value={environment.id}
-              onChange={(event) =>
-                navigate(
-                  (inDevices ? devicesPath : connectionsPath)(org, project.id, event.target.value),
-                )
-              }
+              onChange={(event) => navigate(pathOfSection(org, project.id, event.target.value))}
             >
               {environments.map((e) => (
                 <option key={e.id} value={e.id}>

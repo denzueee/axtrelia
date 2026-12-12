@@ -14,6 +14,7 @@ audit = { version = "0.1.0", path = "../audit" }
 authz = { version = "0.1.0", path = "../authz" }
 connections = { version = "0.1.0", path = "../connections" }
 devices = { version = "0.1.0", path = "../devices" }
+workflows = { version = "0.1.0", path = "../workflows" }
 connector-modbus-tcp = { version = "0.1.0", path = "../connectors/modbus-tcp" }
 connector-rest = { version = "0.1.0", path = "../connectors/rest" }
 connector-sdk = { version = "0.1.0", path = "../connector-sdk" }
