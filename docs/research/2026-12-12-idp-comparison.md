@@ -17,7 +17,7 @@ A provider works with AXTRELIA when it issues **access tokens that are JWTs**, s
 | `aud` of access tokens | What the mapper adds (run here) | Client ids and the project id by default `[verified]` S5 | Not described on the page read `[unverified]` |
 | Tested against AXTRELIA | yes | no | no |
 
-With their defaults, ZITADEL (opaque) and authentik without a signing key (HS256) would get `401` from AXTRELIA. That is intended: the verifier takes asymmetric JWTs only.
+Neither ZITADEL's default opaque tokens nor HS256 tokens from authentik without a signing key can pass: the verifier takes asymmetric JWTs only, by design. Opaque tokens get `401`. What authentik publishes as JWKS without a signing key was not checked; if it has no asymmetric key, AXTRELIA refuses to start `[unverified]`.
 
 Keycloak documents 1250 MB of memory per pod as the base figure, including realm caches and 10,000 sessions `[verified]` S2. No memory figure was read for the other two, so this is not a comparison.
 

@@ -35,7 +35,7 @@ cargo test -p control-api --test e2e_keycloak -- --ignored   # sign-in against a
 Run the service locally:
 
 ```sh
-docker compose --profile idp up -d   # PostgreSQL and a development Keycloak (first start takes a minute or two)
+docker compose --profile idp up -d --wait   # PostgreSQL and a development Keycloak (first start takes a few minutes)
 export MIGRATION_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:20052/axtrelia   # owner role, migrations only
 export DATABASE_URL=postgres://axtrelia_user:axtrelia_dev@127.0.0.1:20052/axtrelia    # restricted role the service uses
 export AUTH_ISSUER=http://127.0.0.1:20054/realms/axtrelia-dev   # expected `iss` of access tokens
@@ -46,15 +46,16 @@ cargo run -p control-api -- migrate
 cargo run -p control-api
 ```
 
-Sign in as the development user and call the API (needs `curl` and `jq`):
+In a second terminal, sign in as the development user and call the API (needs `curl` and `jq`):
 
 ```sh
+AUTH_ISSUER=http://127.0.0.1:20054/realms/axtrelia-dev
 TOKEN=$(curl -fsS "$AUTH_ISSUER/protocol/openid-connect/token" -d grant_type=password \
   -d client_id=axtrelia-dev-cli -d username=ada -d password=ada-dev-only | jq -r .access_token)
 curl -sS http://127.0.0.1:20080/api/v1/me -H "Authorization: Bearer $TOKEN"
 ```
 
-The realm in `infra/keycloak` has a known password and allows password sign-in from the command line. It is for a laptop only.
+Recreating the Keycloak container makes new signing keys: download `jwks.json` again and restart the service. The realm in `infra/keycloak` has a known password and allows password sign-in from the command line. It is for a laptop only.
 
 The service refuses to start if `DATABASE_URL` points at a superuser or a role that bypasses row-level security, because that would silently disable tenant isolation. Health endpoints: `/healthz` (liveness) and `/readyz` (database reachable, bounded by a 2 second timeout).
 
