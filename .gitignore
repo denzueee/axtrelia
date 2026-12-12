@@ -15,4 +15,4 @@ jwks.json
 # Master keys for stored credentials. Never commit one.
 *.key
 # Keys made for browser tests.
-/web/e2e/.state/
+/frontend/e2e/.state/

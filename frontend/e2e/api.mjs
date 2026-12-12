@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const state = join(root, "web", "e2e", ".state");
+const state = join(root, "frontend", "e2e", ".state");
 const issuer = "http://127.0.0.1:20054/realms/axtrelia-dev";
 
 const env = {

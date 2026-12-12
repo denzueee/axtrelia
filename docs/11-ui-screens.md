@@ -70,7 +70,7 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 
 ## Built in the web app
 
-`web/` has screens 02, 04, 14 and 15, plus editing and deleting a connection, which the mockup does not draw. The other menu entries appear when the backend has their data.
+`frontend/` has screens 02, 04, 14 and 15, plus editing and deleting a connection, which the mockup does not draw. The other menu entries appear when the backend has their data.
 
 | Route | Screen |
 |---|---|

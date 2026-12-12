@@ -55,7 +55,7 @@ axtrelia/
       connectors/modbus-tcp/  connectors/rest/  connectors/postgres/  connectors/graphql/
       providers/telegram/  providers/discord/  providers/smtp/  providers/webhook/
     migrations/
-  web/                      React app, one package (see 11)
+  frontend/                 React app, one package (see 11)
     src/lib/                API client, sign-in, schema forms; no React components
     src/components/         shared pieces
     src/pages/              one file per screen
