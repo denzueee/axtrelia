@@ -176,6 +176,23 @@ fn admin<'a>(tenant: &'a Tenant, caller: &Caller, request_id: &'a str) -> Admin<
     }
 }
 
+/// The default roles and what each holds, so a person choosing one sees what it gives. A
+/// permission with `restricted: true` is held outside production only.
+pub async fn roles() -> impl IntoResponse {
+    ok(authz::roles::default_roles()
+        .iter()
+        .map(|role| {
+            json!({
+                "name": role.name,
+                "permissions": role.permissions.iter().map(|(permission, restriction)| json!({
+                    "permission": permission.as_str(),
+                    "restricted": restriction.is_some(),
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect::<Vec<_>>())
+}
+
 pub async fn list(
     State(state): State<AppState>,
     tenant: Tenant,
