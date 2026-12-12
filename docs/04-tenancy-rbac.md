@@ -17,7 +17,7 @@ Physical topology (site, building, floor, area, asset, device, data point) is a 
 | Resource | Owner level | Shared down | Shared across |
 |---|---|---|---|
 | Connector install | organization | all workspaces | no |
-| Connection | project (default) | no | another project only by explicit share grant, recorded in audit |
+| Connection | environment | no | another environment only by explicit share grant, recorded in audit (not built) |
 | Secret | environment | no | no |
 | Notification provider config | organization or project | inherited by default | mandatory org policies cannot be overridden below |
 | Workflow | project | no | sub-workflow reference needs a grant |
@@ -108,7 +108,7 @@ Hard rules:
 
 Every new endpoint adds its row to a generated permission test table; the build fails when an endpoint has no declared permission. Built as `control_api::access`: a route cannot be added without its access, and `tests/api_hierarchy.rs` runs the unauthenticated, other-tenant and missing-permission cases for every declared route.
 
-Covered today: N-01 (by workspace and project id), N-02, N-06, N-07 and N-09 (zero rows; logging the error is not done). The others need features that do not exist yet: N-03 secrets (M3), N-04 and N-05 workflows and deployments (M5, M8), N-08 service accounts, N-10 device writes.
+Covered today: N-01 (by workspace and project id), N-02, N-03, N-06, N-07 and N-09 (zero rows; logging the error is not done). The others need features that do not exist yet: N-04 and N-05 workflows and deployments (M5, M8), N-08 service accounts, N-10 device writes.
 
 ## Implementation notes (`backend/crates/authz`)
 

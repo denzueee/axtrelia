@@ -13,7 +13,7 @@ Rust 1.99.1, Node 24.15.0, pnpm 12.4.1, Docker 29.7.2 are installed. `psql` is m
 | M0 | Repo skeleton, CI, lint, formatting, dev compose with PostgreSQL | CI green on an empty workspace; migrations apply; RLS-lint test passes. **Done in v0.1.0** (29 tests) |
 | M1 | Tenancy and authz core: organization, workspace, project, environment, memberships, roles, audit; IdP spike decided | The negative tests that apply to these features pass (N-01, N-02, N-06, N-07, N-09; see 04 for where the rest land); every endpoint declares a permission. **Done 2026-12-12:** authz core, schema, persistence, token verification, organization, hierarchy, member and role endpoints, the permission declarations and the IdP comparison |
 | M2 | Plugin SDKs and registry; REST connector as the first plugin | conformance suite runs; adding a stub plugin touches only its crate and the registry line. **Done 2026-12-12:** connector SDK, conformance suite, outbound guard, REST connector, registry and catalogue endpoint. The provider SDK moves to M6, where the first provider needs it |
-| M3 | Secrets and connections: schema-driven form, test with classified errors | secret never returned (test); form renders from manifest only |
+| M3 | Secrets and connections: schema-driven form, test with classified errors | secret never returned (test); form renders from manifest only. **Done 2026-12-12:** encrypted credentials, connection endpoints, tests of saved and unsaved settings, and the web app with sign-in, onboarding and a form drawn from the manifest, tested in a browser against the running system |
 | M4 | Modbus TCP read connector and device registry, simulator-based tests | register read against simulator; byte/word order cases tested |
 | M5 | Canonical event, mapping, minimal workflow engine, execution history | kill-mid-run test recovers; duplicate delivery produces one side effect |
 | M6 | Notification subsystem with Telegram and webhook providers, routing, delivery states | provider conformance; failure and retry paths tested |
@@ -64,7 +64,7 @@ A milestone is done only when its tests exist at every level that applies, pass 
 
 Mockups are specified screen by screen (route, states, permissions, API calls) so React components can follow them.
 
-Status: D1 done ([spike note](research/2026-12-12-figcraft-spike.md)). D2 has tokens and a provisional mark; name clearance is not run. D3 has a first pass of the filled state of each slice screen ([11](11-ui-screens.md)); loading, empty and error states are still to do.
+Status: D1 done ([spike note](research/2026-12-12-figcraft-spike.md)). D2 has tokens and a provisional mark; name clearance is not run. D3 has the filled state of the landing page, sign-in and every menu screen ([11](11-ui-screens.md)); loading, empty and error states and narrow layouts are still to do.
 ## Documentation upkeep
 
 Any change to a contract in 05, 06 or 07 updates the doc in the same pull request, and an ADR when the decision changes.

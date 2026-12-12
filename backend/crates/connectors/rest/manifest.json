@@ -84,6 +84,13 @@
     "order": {
       "config": ["base_url", "auth_type", "api_key_header", "headers", "health_path"],
       "auth": ["username", "password", "token", "api_key"]
+    },
+    "show_when": {
+      "config/api_key_header": { "auth_type": ["api_key"] },
+      "auth/username": { "auth_type": ["basic"] },
+      "auth/password": { "auth_type": ["basic"] },
+      "auth/token": { "auth_type": ["bearer"] },
+      "auth/api_key": { "auth_type": ["api_key"] }
     }
   },
   "required_permissions": ["connection.test"],

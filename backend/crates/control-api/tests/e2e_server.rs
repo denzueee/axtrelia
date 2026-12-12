@@ -220,3 +220,24 @@ async fn a_member_reads_the_connector_catalogue() {
     assert_eq!(rest["auth_schema"]["properties"]["token"]["x-secret"], true);
     assert_eq!(rest["ui_schema"]["order"]["config"][0], "base_url");
 }
+
+#[test]
+fn keygen_prints_a_line_the_server_can_load() {
+    let run = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_control-api"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let made = run(&["keygen", "2026-12"]);
+    assert!(made.status.success());
+    let line = String::from_utf8(made.stdout).unwrap();
+    let keyring = secrets::Keyring::parse(&line).unwrap();
+    assert_eq!(keyring.current_key_id(), "2026-12");
+
+    for args in [&["keygen"][..], &["keygen", "has space"]] {
+        let refused = run(args);
+        assert!(!refused.status.success(), "{args:?}");
+        assert!(refused.stdout.is_empty(), "{args:?}");
+    }
+}

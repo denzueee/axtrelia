@@ -53,7 +53,8 @@ Format: context, decision, alternatives, consequences, status. Status: **accepte
 - Alternatives: Cedar, OpenFGA, Casbin `[unverified]`: evaluate in a spike once the permission catalogue stabilizes.
 
 ## ADR-010 Secrets
-- Decision: envelope encryption. Per-organization data key encrypted by a KMS key; ciphertext in PostgreSQL with version; plaintext only inside the runtime or the request that needs it. No custom cryptography; use audited libraries and the cloud KMS.
+- Decision: envelope encryption. One data key per stored value, wrapped by a master key; ciphertext and wrapped key in PostgreSQL with a version; plaintext only inside the runtime or the request that needs it. No custom cryptography; use audited libraries. The master key is read from a key file today; a cloud KMS replaces that step before hosting.
+- Changed 2026-12-12: the first draft had one data key per organization. A key per value needs no key table and keeps each value's damage separate.
 - Alternatives: HashiCorp Vault (strong, another system to run; reconsider for self-hosted enterprise).
 
 ## ADR-011 Queue and event transport
@@ -63,3 +64,4 @@ Format: context, decision, alternatives, consequences, status. Status: **accepte
 ## ADR-012 API and frontend contracts
 - Decision: OpenAPI generated from Rust handlers; TypeScript client generated from it; forms for connectors and providers rendered from their JSON Schemas. Frontend: Vite, React Router, TanStack Query, React Hook Form with Zod where hand-written, React Flow for the canvas `[rec]`. Zustand only if shared client state appears.
 - Consequences: no manually duplicated DTOs. The schema-form package is the only place that interprets JSON Schema.
+- Built so far (M3): Vite, React, React Router and `oidc-client-ts`. No OpenAPI document exists yet, so `frontend/src/lib` declares the response types by hand; generating them replaces that code. TanStack Query and React Hook Form are left out until a screen needs more than one small loader and one form built from a schema. `frontend/src/lib/schema.ts` is the only place that interprets JSON Schema.

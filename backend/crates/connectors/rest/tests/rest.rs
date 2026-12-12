@@ -457,6 +457,10 @@ fn settings_rules_beyond_the_schema() {
         // Opening an address does not switch the other rules off.
         "http://127.0.0.1/api?x=1",
         "http://user:pw@127.0.0.1/",
+        // The URL parser would drop these and dial something else than what is stored.
+        "https://crm.example.com/\u{0}",
+        "https://crm.exa\nmple.com",
+        "https://crm.example.com ",
     ] {
         let found = refused(json!({ "base_url": url }), Secrets::new());
         assert!(found[0].starts_with("config/base_url:"), "{url}: {found:?}");
@@ -531,4 +535,52 @@ fn settings_rules_beyond_the_schema() {
     connector
         .validate(&json!({ "base_url": base, "auth_type": "bearer" }), &token)
         .unwrap();
+}
+
+/// A form built from the manifest shows fields by `ui_schema.show_when`. What it shows must be
+/// what the connector accepts, or a filled form is refused or a needed field is missing.
+#[test]
+fn the_form_rules_of_the_manifest_match_the_validation() {
+    let connector = connector();
+    let spec = connector.manifest().spec();
+    let show_when = &spec.ui_schema["show_when"];
+    let choices = &spec.config_schema["properties"]["auth_type"]["enum"];
+    let credentials = spec.auth_schema["properties"].as_object().unwrap();
+    for choice in choices.as_array().unwrap() {
+        let shown = |field: &str| {
+            let condition = &show_when[field]["auth_type"];
+            condition.is_null() || condition.as_array().unwrap().contains(choice)
+        };
+        let mut config = json!({ "base_url": "https://api.example.com", "auth_type": choice });
+        if shown("config/api_key_header") {
+            config["api_key_header"] = json!("X-Api-Key");
+        }
+        let fill = |names: &[&String]| {
+            names
+                .iter()
+                .fold(Secrets::new(), |all, name| all.with(name.as_str(), "value"))
+        };
+        let visible: Vec<&String> = credentials
+            .keys()
+            .filter(|name| shown(&format!("auth/{name}")))
+            .collect();
+        connector
+            .validate(&config, &fill(&visible))
+            .unwrap_or_else(|e| panic!("{choice}: the shown fields are refused: {e:?}"));
+        for hidden in credentials.keys().filter(|name| !visible.contains(name)) {
+            let mut extra = visible.clone();
+            extra.push(hidden);
+            assert!(
+                connector.validate(&config, &fill(&extra)).is_err(),
+                "{choice}: {hidden} is hidden but accepted"
+            );
+        }
+        for needed in &visible {
+            let fewer: Vec<&String> = visible.iter().copied().filter(|n| n != needed).collect();
+            assert!(
+                connector.validate(&config, &fill(&fewer)).is_err(),
+                "{choice}: {needed} is shown but not needed"
+            );
+        }
+    }
 }

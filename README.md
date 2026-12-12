@@ -17,13 +17,14 @@ Universal system integration and orchestration platform: connect industrial devi
 | Path | Content |
 |---|---|
 | `docs/` | Design documents: requirements, architecture, decisions, contracts. Start at [docs/README.md](docs/README.md) |
-| `backend/` | Rust workspace: `shared-kernel`, `auth` (OIDC token verification), `authz`, `connector-sdk` (plugin contract and conformance suite), `net-guard` (outbound address policy and HTTP client), `connectors/rest` (the first connector), `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
+| `backend/` | Rust workspace: `shared-kernel`, `auth` (OIDC token verification), `authz`, `connector-sdk` (plugin contract and conformance suite), `net-guard` (outbound address policy and HTTP client), `connectors/rest` (the first connector), `secrets` (envelope encryption), `connections` (configured connections and their credentials), `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
 | `compose.yaml`, `infra/` | Local PostgreSQL and its role setup for development |
-| `design/` | Design tokens and the generated screens of the web app; see [docs/11-ui-screens.md](docs/11-ui-screens.md) |
+| `frontend/` | The web app (React, TypeScript): sign-in, onboarding and connections so far |
+| `design/` | Design tokens and the mockup of the web app; see [docs/11-ui-screens.md](docs/11-ui-screens.md) |
 
 ## Development
 
-Requirements: Rust (version pinned in `rust-toolchain.toml`) and Docker.
+Requirements: Rust (version pinned in `rust-toolchain.toml`) and Docker. The web app also needs Node 24 and pnpm (version pinned in `frontend/package.json`).
 
 ```sh
 cargo fmt --all --check
@@ -42,6 +43,9 @@ export AUTH_ISSUER=http://127.0.0.1:20054/realms/axtrelia-dev   # expected `iss`
 export AUTH_AUDIENCE=axtrelia-api                               # expected `aud` of access tokens
 export AUTH_JWKS_FILE=./jwks.json                               # the provider's public signing keys
 curl -fsS -o jwks.json "$AUTH_ISSUER/protocol/openid-connect/certs"
+export SECRET_KEY_FILE=./secrets.key   # master keys for stored credentials
+[ -s secrets.key ] || (umask 077 && cargo run -q -p control-api -- keygen dev-1 > secrets.key)
+export ALLOW_PRIVATE_EGRESS=true       # lets connectors reach targets on your own network
 cargo run -p control-api -- migrate
 cargo run -p control-api
 ```
@@ -58,6 +62,32 @@ curl -sS http://127.0.0.1:20080/api/v1/me -H "Authorization: Bearer $TOKEN"
 Recreating the Keycloak container makes new signing keys: download `jwks.json` again and restart the service. The realm in `infra/keycloak` has a known password and allows password sign-in from the command line. It is for a laptop only.
 
 The service refuses to start if `DATABASE_URL` points at a superuser or a role that bypasses row-level security, because that would silently disable tenant isolation. Health endpoints: `/healthz` (liveness) and `/readyz` (database reachable, bounded by a 2 second timeout).
+
+### Web app
+
+With the identity provider and the service running as above:
+
+```sh
+cd frontend
+pnpm install
+pnpm dev        # http://127.0.0.1:20081, sign in as ada / ada-dev-only
+```
+
+The development server forwards `/api` to `http://127.0.0.1:20080`; set `API_URL` for another address. Settings of an installation are in `frontend/public/config.json`, and [docs/11-ui-screens.md](docs/11-ui-screens.md) says how to serve the built files.
+
+```sh
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
+pnpm exec playwright install chromium   # once
+pnpm e2e        # browser against the real service; needs `docker compose --profile idp up -d --wait`
+```
+
+`pnpm e2e` starts the service and the built app itself, so stop your own copies first. It leaves its test organizations in the development database.
+
+### Stored credentials and connector reach
+
+Credentials of connections are encrypted with the master keys in `SECRET_KEY_FILE`; the service does not start without it. `control-api keygen <id>` prints one new key line. The first line of the file encrypts new values and the others only decrypt, so to rotate, add a line on top and restart. Do not delete an old line: values written under it would become unreadable. Keep the file apart from database backups and lose neither; [docs/08-security-baseline.md](docs/08-security-baseline.md) has the details.
+
+Connectors reach public addresses only. `ALLOW_PRIVATE_EGRESS=true` also opens private networks, for every organization of the installation, so switch it on only where all of them are trusted with that network. Loopback, link-local and cloud metadata addresses stay closed.
 
 ### Authentication
 
@@ -77,6 +107,9 @@ Any provider works if its access tokens are JWTs with one of those algorithms. `
 | `GET`, `POST /api/v1/organizations/{org}/workspaces` | List or create workspaces |
 | `GET`, `POST /api/v1/organizations/{org}/workspaces/{ws}/projects` | List or create projects |
 | `GET`, `POST /api/v1/organizations/{org}/projects/{project}/environments` | List or create environments |
+| `GET`, `POST .../environments/{env}/connections` | List or create connections. Credentials are stored encrypted and never returned |
+| `GET`, `PATCH`, `DELETE .../connections/{connection}` | Read, change or remove one. New settings need the credentials again |
+| `POST .../connections/test`, `POST .../connections/{connection}/test` | Test settings before saving them, or a stored connection |
 
 Nobody can grant or remove access they do not hold, or change their own. Lists contain only what the caller can see, and anything outside the caller's organizations is `404`. The full rules are in [docs/07-api-conventions.md](docs/07-api-conventions.md).
 

@@ -69,6 +69,30 @@ impl From<tenancy::TenancyError> for ApiError {
     }
 }
 
+impl From<connections::ConnectionError> for ApiError {
+    fn from(error: connections::ConnectionError) -> Self {
+        use connections::ConnectionError;
+        let invalid = |field: &str, issue: &str| {
+            AppError::Validation(vec![shared_kernel::ErrorDetail {
+                field: Some(field.to_string()),
+                issue: issue.to_string(),
+            }])
+        };
+        Self(match error {
+            ConnectionError::NotFound => AppError::NotFound,
+            ConnectionError::Conflict => AppError::Conflict("it already exists".into()),
+            ConnectionError::CredentialsRequired => {
+                invalid("credentials", "required_when_settings_change")
+            }
+            ConnectionError::DuplicateCredential => invalid("credentials", "given_twice"),
+            fault @ (ConnectionError::Unreadable | ConnectionError::Sealing) => {
+                AppError::Internal(Box::new(fault))
+            }
+            ConnectionError::Database(e) => database_error(e),
+        })
+    }
+}
+
 impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
         Self(database_error(error))

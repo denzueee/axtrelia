@@ -4,6 +4,25 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
+Milestone M3: secrets, connections and the first web app.
+
+### Added
+- Web app: sign-in with PKCE, onboarding, and connections (list, test, create, edit, delete) with forms drawn from connector manifests, checked by browser tests against the running system.
+- Public client `axtrelia-web` in the development identity provider.
+- `ui_schema.show_when` in connector manifests says which fields a form shows for a choice; the REST connector uses it.
+- Mockup of the whole web app: landing page, sign-in, onboarding and every menu screen, with a clickable prototype and a check of its layout and links in CI.
+- Connection endpoints: list, create, read, change, delete, and tests of saved and unsaved settings. Credentials are never returned; storing them needs `secret.manage`.
+- `control-api keygen <id>` prints a master key line for the key file.
+- `ALLOW_PRIVATE_EGRESS`, off by default, lets connectors reach private networks.
+- Migration `0003` and the `connections` crate: connections per environment with encrypted, versioned credentials. New settings require the credentials again.
+- `secrets` crate: envelope encryption for stored credentials, bound to where each value belongs, with a key file that supports rotation.
+
+### Changed
+- New colour tokens, with a dark navigation bar and alternative accents to choose from.
+- The service now requires `SECRET_KEY_FILE`.
+
 ## [0.3.0] - 2026-12-12
 
 Milestone M2: the plugin contract and the first connector.
@@ -46,7 +65,8 @@ Milestone M1: tenancy and access control.
 - CI: format, clippy, tests (unit, integration on PostgreSQL in Docker, end-to-end) and a `cargo-deny` supply-chain check.
 - Local development database and role setup (`compose.yaml`, `infra/`).
 
-[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/denzueee/axtrelia/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/denzueee/axtrelia/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/denzueee/axtrelia/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/denzueee/axtrelia/releases/tag/v0.1.0

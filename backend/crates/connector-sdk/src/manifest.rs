@@ -177,7 +177,9 @@ impl Manifest {
         check_setting("auth_schema", &spec.auth_schema)?;
         check_no_secrets(&spec.config_schema)?;
         check_auth_properties(&spec.auth_schema)?;
+        check_ui_schema(&spec.ui_schema)?;
         check_field_order(&spec)?;
+        check_show_when(&spec)?;
         let config = compile_closed_object("config_schema", &spec.config_schema)?;
         let auth = compile_closed_object("auth_schema", &spec.auth_schema)?;
         let mut operations = BTreeMap::new();
@@ -386,6 +388,15 @@ fn check_no_secrets(schema: &Value) -> Result<(), ManifestError> {
     }
 }
 
+/// A misspelled key would be ignored and the form drawn without its rules.
+fn check_ui_schema(ui_schema: &Value) -> Result<(), ManifestError> {
+    match ui_schema {
+        Value::Null => Ok(()),
+        Value::Object(map) if map.keys().all(|k| k == "order" || k == "show_when") => Ok(()),
+        _ => rule("ui_schema must be an object with order and show_when only"),
+    }
+}
+
 /// JSON objects have no order, so a form takes it from `ui_schema.order`. A list that is
 /// given must name every field of its schema once.
 fn check_field_order(spec: &ManifestSpec) -> Result<(), ManifestError> {
@@ -410,6 +421,64 @@ fn check_field_order(spec: &ManifestSpec) -> Result<(), ManifestError> {
             return rule(format!(
                 "ui_schema.order.{part} must name every field of the schema once"
             ));
+        }
+    }
+    Ok(())
+}
+
+/// `ui_schema.show_when` says which fields a form shows for a choice, for example a token only
+/// for bearer authentication: `{ "auth/token": { "auth_type": ["bearer"] } }`. The choice is a
+/// configuration field with an `enum` that is always shown, and a field that may be hidden
+/// cannot be required.
+fn check_show_when(spec: &ManifestSpec) -> Result<(), ManifestError> {
+    let conditions = &spec.ui_schema["show_when"];
+    if conditions.is_null() {
+        return Ok(());
+    }
+    let Some(conditions) = conditions.as_object() else {
+        return rule("ui_schema.show_when must be an object");
+    };
+    for (field, condition) in conditions {
+        let what = format!("ui_schema.show_when {field}");
+        let (schema, name) = match field.split_once('/') {
+            Some(("config", name)) => (&spec.config_schema, name),
+            Some(("auth", name)) => (&spec.auth_schema, name),
+            _ => return rule(format!("{what} must start with config/ or auth/")),
+        };
+        if !schema["properties"][name].is_object() {
+            return rule(format!("{what} names a field that is not declared"));
+        }
+        if schema["required"]
+            .as_array()
+            .is_some_and(|required| required.iter().any(|r| r == name))
+        {
+            return rule(format!("{what}: a required field cannot be hidden"));
+        }
+        let single = condition.as_object().filter(|c| c.len() == 1);
+        let Some((choice, values)) = single.and_then(|c| c.iter().next()) else {
+            return rule(format!("{what} must depend on exactly one field"));
+        };
+        let allowed = spec.config_schema["properties"][choice]["enum"].as_array();
+        let Some(allowed) = allowed else {
+            return rule(format!("{what} must depend on a config field with an enum"));
+        };
+        let settled = !spec.config_schema["properties"][choice]["default"].is_null()
+            || spec.config_schema["required"]
+                .as_array()
+                .is_some_and(|required| required.iter().any(|r| r == choice));
+        if !settled {
+            return rule(format!(
+                "{what}: {choice} must be required or have a default"
+            ));
+        }
+        if conditions.contains_key(&format!("config/{choice}")) {
+            return rule(format!(
+                "{what} depends on a field that may itself be hidden"
+            ));
+        }
+        let listed = values.as_array().filter(|v| !v.is_empty());
+        if !listed.is_some_and(|listed| listed.iter().all(|v| allowed.contains(v))) {
+            return rule(format!("{what} must list values of {choice}"));
         }
     }
     Ok(())
