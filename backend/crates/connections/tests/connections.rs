@@ -3,8 +3,8 @@
 
 use authz::EnvironmentKind;
 use connections::{
-    Actor, Change, Connection, ConnectionError, Credential, NewConnection, create, credentials,
-    delete, get, list, update,
+    Actor, Change, Connection, ConnectionError, Credential, NewConnection, create, delete, get,
+    list, resolve, update,
 };
 use secrets::Keyring;
 use serde_json::{Value, json};
@@ -128,9 +128,10 @@ async fn read(db: &TestDb, org: &Org, id: ConnectionId) -> Connection {
 
 async fn open(db: &TestDb, ring: &Keyring, org: &Org, id: ConnectionId) -> Vec<(String, String)> {
     let mut tx = org.tx(db).await;
-    credentials(&mut tx, ring, org.id, org.staging, id)
+    resolve(&mut tx, ring, org.id, org.staging, id)
         .await
         .unwrap()
+        .1
         .into_iter()
         .map(|c| (c.name, c.value.to_string()))
         .collect()
@@ -207,7 +208,7 @@ async fn a_connection_is_only_reached_through_its_own_environment() {
         Err(ConnectionError::NotFound)
     ));
     assert!(matches!(
-        credentials(&mut tx, &ring, org.id, org.staging, id).await,
+        resolve(&mut tx, &ring, org.id, org.staging, id).await,
         Err(ConnectionError::NotFound)
     ));
     assert!(matches!(
@@ -359,7 +360,8 @@ async fn new_settings_need_the_credentials_again() {
         .iter()
         .map(|c| c.version)
         .collect();
-    assert_eq!(versions, [2, 2]);
+    // Created, replaced, rotated: the third time credentials were set.
+    assert_eq!(versions, [3, 3]);
 }
 
 #[tokio::test]
@@ -385,12 +387,12 @@ async fn a_secret_copied_to_another_connection_does_not_open() {
 
     let mut tx = org.tx(&db).await;
     assert!(matches!(
-        credentials(&mut tx, &ring, org.id, org.staging, mine).await,
+        resolve(&mut tx, &ring, org.id, org.staging, mine).await,
         Err(ConnectionError::Unreadable)
     ));
     // Nor does anything open with another key file.
     assert!(matches!(
-        credentials(&mut tx, &keyring(), org.id, org.staging, real).await,
+        resolve(&mut tx, &keyring(), org.id, org.staging, real).await,
         Err(ConnectionError::Unreadable)
     ));
 }
@@ -429,4 +431,84 @@ async fn names_are_unique_per_environment_and_deleting_removes_the_secrets() {
         .await,
         1
     );
+}
+
+#[tokio::test]
+async fn settings_and_credentials_cannot_change_while_they_are_in_use() {
+    let db = TestDb::start().await;
+    let ring = keyring();
+    let org = Org::new(&db, "ada").await;
+    let id = add(&db, &ring, &org, org.staging, "CRM", "tok-123456")
+        .await
+        .unwrap();
+
+    let mut using = org.tx(&db).await;
+    let (connection, credentials) = resolve(&mut using, &ring, org.id, org.staging, id)
+        .await
+        .unwrap();
+    assert_eq!(connection.config, config("https://crm.example.com"));
+    assert_eq!(credentials[0].value.as_str(), "tok-123456");
+
+    let elsewhere = config("https://other.example.com");
+    let new_token = token("tok-999999");
+    let update = change(
+        &db,
+        &ring,
+        &org,
+        id,
+        Change {
+            config: Some(&elsewhere),
+            credentials: Some(&new_token),
+            ..Change::default()
+        },
+    );
+    tokio::pin!(update);
+    let waited = tokio::time::timeout(std::time::Duration::from_millis(500), &mut update).await;
+    assert!(waited.is_err(), "the change did not wait");
+
+    drop(using);
+    update.await.unwrap();
+    assert_eq!(read(&db, &org, id).await.config, elsewhere);
+}
+
+#[tokio::test]
+async fn a_version_is_never_used_twice_and_a_name_only_once() {
+    let db = TestDb::start().await;
+    let ring = keyring();
+    let org = Org::new(&db, "ada").await;
+    let id = add(&db, &ring, &org, org.staging, "CRM", "tok-123456")
+        .await
+        .unwrap();
+    for credentials in [
+        vec![Credential::new("password", "pw-123456")],
+        token("tok-2"),
+    ] {
+        change(
+            &db,
+            &ring,
+            &org,
+            id,
+            Change {
+                credentials: Some(&credentials),
+                ..Change::default()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(read(&db, &org, id).await.credentials[0].version, 3);
+
+    let twice = vec![Credential::new("token", "a"), Credential::new("token", "b")];
+    let refused = change(
+        &db,
+        &ring,
+        &org,
+        id,
+        Change {
+            credentials: Some(&twice),
+            ..Change::default()
+        },
+    )
+    .await;
+    assert!(matches!(refused, Err(ConnectionError::DuplicateCredential)));
 }

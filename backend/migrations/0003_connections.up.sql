@@ -11,6 +11,8 @@ CREATE TABLE connections (
   config             jsonb       NOT NULL,
   -- Whether changes may be sent to the target. Devices stay read-only regardless.
   writes             boolean     NOT NULL DEFAULT false,
+  -- Counts the times credentials were set, so a secret's version is never used twice.
+  credentials_version integer    NOT NULL DEFAULT 0,
   created_at         timestamptz NOT NULL DEFAULT now(),
   updated_at         timestamptz NOT NULL DEFAULT now(),
   UNIQUE (organization_id, environment_id, name),

@@ -4,8 +4,8 @@
 //! the tenant context. Settings are validated by the caller against the connector's manifest;
 //! this module decides only what is stored and how.
 //!
-//! Credentials never travel with a connection that is read for display. [`credentials`] is the
-//! one way to get them back, for the code that is about to use them.
+//! Credentials never travel with a connection that is read for display. [`resolve`] is the one
+//! way to get them back, together with the settings they belong to.
 
 use audit::{AuditEvent, Outcome};
 use secrets::{Context, Keyring, Sealed};
@@ -28,6 +28,10 @@ pub enum ConnectionError {
     CredentialsRequired,
     #[error("a stored credential cannot be opened")]
     Unreadable,
+    #[error("a credential cannot be encrypted")]
+    Sealing,
+    #[error("a credential is given twice")]
+    DuplicateCredential,
     #[error("database error")]
     Database(#[source] sqlx::Error),
 }
@@ -84,7 +88,7 @@ impl Credential {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CredentialInfo {
     pub name: String,
-    /// Counts the times it was set.
+    /// Higher each time it is set, also after it was removed in between.
     pub version: i32,
     pub updated_at: OffsetDateTime,
 }
@@ -151,6 +155,17 @@ fn names(credentials: &[Credential]) -> Vec<&str> {
     credentials.iter().map(|c| c.name.as_str()).collect()
 }
 
+fn no_name_twice(credentials: &[Credential]) -> Result<(), ConnectionError> {
+    let mut seen = names(credentials);
+    seen.sort_unstable();
+    seen.dedup();
+    if seen.len() == credentials.len() {
+        Ok(())
+    } else {
+        Err(ConnectionError::DuplicateCredential)
+    }
+}
+
 async fn store(
     conn: &mut PgConnection,
     keyring: &Keyring,
@@ -167,7 +182,7 @@ async fn store(
     };
     let sealed = keyring
         .seal(credential.value.as_bytes(), context)
-        .map_err(|_| ConnectionError::Unreadable)?;
+        .map_err(|_| ConnectionError::Sealing)?;
     sqlx::query(
         "INSERT INTO connection_secrets
            (organization_id, connection_id, name, version, ciphertext, wrapped_key, key_id)
@@ -195,11 +210,13 @@ pub async fn create(
     new: NewConnection<'_>,
     actor: Actor<'_>,
 ) -> Result<ConnectionId, ConnectionError> {
+    no_name_twice(new.credentials)?;
     let id = ConnectionId::new();
     sqlx::query(
         "INSERT INTO connections
-           (id, organization_id, environment_id, connector_id, connector_version, name, config, writes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+           (id, organization_id, environment_id, connector_id, connector_version, name, config,
+            writes, credentials_version)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)",
     )
     .bind(id.0)
     .bind(organization.0)
@@ -323,9 +340,12 @@ pub async fn update(
     change: Change<'_>,
     actor: Actor<'_>,
 ) -> Result<(), ConnectionError> {
+    if let Some(credentials) = change.credentials {
+        no_name_twice(credentials)?;
+    }
     // Locked, so a concurrent change cannot slip new settings under old credentials.
-    let stored: Value = sqlx::query_scalar(
-        "SELECT config FROM connections
+    let (stored, last_version): (Value, i32) = sqlx::query_as(
+        "SELECT config, credentials_version FROM connections
           WHERE organization_id = $1 AND environment_id = $2 AND id = $3 FOR UPDATE",
     )
     .bind(organization.0)
@@ -342,10 +362,11 @@ pub async fn update(
         return Err(ConnectionError::CredentialsRequired);
     }
 
+    let version = last_version + i32::from(change.credentials.is_some());
     sqlx::query(
         "UPDATE connections SET
            name = COALESCE($4, name), config = COALESCE($5, config),
-           writes = COALESCE($6, writes), updated_at = now()
+           writes = COALESCE($6, writes), credentials_version = $7, updated_at = now()
          WHERE organization_id = $1 AND environment_id = $2 AND id = $3",
     )
     .bind(organization.0)
@@ -354,6 +375,7 @@ pub async fn update(
     .bind(change.name)
     .bind(change.config)
     .bind(change.writes)
+    .bind(version)
     .execute(&mut *conn)
     .await?;
 
@@ -368,10 +390,6 @@ pub async fn update(
         .execute(&mut *conn)
         .await?;
         for credential in credentials {
-            let version = existing
-                .iter()
-                .find(|(_, info)| info.name == credential.name)
-                .map_or(1, |(_, info)| info.version + 1);
             store(conn, keyring, organization, id, credential, version).await?;
         }
     }
@@ -409,16 +427,29 @@ pub async fn delete(
 /// Name, version, encrypted value, wrapped data key and master key id.
 type SealedRow = (String, i32, Vec<u8>, Vec<u8>, String);
 
-/// The decrypted credentials of one connection, for the code that is about to connect.
-/// Nothing that answers a request may return them.
-pub async fn credentials(
+/// A connection with its decrypted credentials, for the code that is about to use them.
+/// Nothing that answers a request may return the credentials.
+///
+/// The connection stays locked against changes until the transaction ends, and settings and
+/// credentials are read under that lock: a concurrent update cannot pair the settings of one
+/// version with the credentials of another, which could send them to the wrong server.
+pub async fn resolve(
     conn: &mut PgConnection,
     keyring: &Keyring,
     organization: OrganizationId,
     environment: EnvironmentId,
     id: ConnectionId,
-) -> Result<Vec<Credential>, ConnectionError> {
-    get(conn, organization, environment, id).await?;
+) -> Result<(Connection, Vec<Credential>), ConnectionError> {
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM connections
+          WHERE organization_id = $1 AND environment_id = $2 AND id = $3 FOR SHARE",
+    )
+    .bind(organization.0)
+    .bind(environment.0)
+    .bind(id.0)
+    .fetch_one(&mut *conn)
+    .await?;
+    let connection = get(conn, organization, environment, id).await?;
     let rows: Vec<SealedRow> = sqlx::query_as(
         "SELECT name, version, ciphertext, wrapped_key, key_id FROM connection_secrets
           WHERE organization_id = $1 AND connection_id = $2 ORDER BY name",
@@ -427,7 +458,8 @@ pub async fn credentials(
     .bind(id.0)
     .fetch_all(conn)
     .await?;
-    rows.into_iter()
+    let credentials = rows
+        .into_iter()
         .map(|(name, version, ciphertext, wrapped_key, key_id)| {
             let sealed = Sealed {
                 key_id,
@@ -446,5 +478,6 @@ pub async fn credentials(
             let value = std::str::from_utf8(&opened).map_err(|_| ConnectionError::Unreadable)?;
             Ok(Credential::new(name.clone(), value))
         })
-        .collect()
+        .collect::<Result<_, ConnectionError>>()?;
+    Ok((connection, credentials))
 }
