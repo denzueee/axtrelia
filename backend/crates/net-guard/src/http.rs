@@ -98,13 +98,27 @@ impl GuardedClient {
 
     pub fn request(&self, method: Method, url: &str) -> Result<Call, EgressError> {
         let url = self.check_url(url)?;
-        Ok(Call(self.client.request(method, url)))
+        Ok(Call {
+            builder: self.client.request(method, url),
+            content_type: None,
+            body: None,
+        })
     }
 }
 
 /// A request to an address that has passed the guard.
-#[derive(Debug)]
-pub struct Call(reqwest::RequestBuilder);
+pub struct Call {
+    builder: reqwest::RequestBuilder,
+    content_type: Option<String>,
+    body: Option<String>,
+}
+
+/// Shows nothing: the address and the headers can both carry credentials.
+impl std::fmt::Debug for Call {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Call { .. }")
+    }
+}
 
 #[derive(Debug)]
 pub struct Reply {
@@ -114,30 +128,46 @@ pub struct Reply {
 }
 
 impl Call {
-    pub fn header(self, name: &str, value: &str) -> Self {
-        Self(self.0.header(name, value))
+    /// Adds a header. `content-type` is held once: the last one set wins.
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        if name.eq_ignore_ascii_case("content-type") {
+            self.content_type = Some(value.to_string());
+        } else {
+            self.builder = self.builder.header(name, value);
+        }
+        self
     }
 
-    pub fn bearer(self, token: &str) -> Self {
-        Self(self.0.bearer_auth(token))
+    pub fn bearer(mut self, token: &str) -> Self {
+        self.builder = self.builder.bearer_auth(token);
+        self
     }
 
-    pub fn basic(self, user: &str, password: &str) -> Self {
-        Self(self.0.basic_auth(user, Some(password)))
+    pub fn basic(mut self, user: &str, password: &str) -> Self {
+        self.builder = self.builder.basic_auth(user, Some(password));
+        self
     }
 
-    pub fn json(self, body: &serde_json::Value) -> Self {
-        Self(
-            self.0
-                .header("content-type", "application/json")
-                .body(body.to_string()),
-        )
+    /// Sends `body` as JSON, as `application/json` unless another content type is set.
+    pub fn json(mut self, body: &serde_json::Value) -> Self {
+        self.body = Some(body.to_string());
+        self
     }
 
     /// Sends the request and reads at most `max_body` bytes of the answer. The caller bounds
     /// the total time.
     pub async fn send(self, max_body: usize) -> Result<Reply, EgressError> {
-        let mut response = self.0.send().await.map_err(|e| classify(&e))?;
+        let mut builder = self.builder;
+        let content_type = self
+            .content_type
+            .or_else(|| self.body.as_ref().map(|_| "application/json".to_string()));
+        if let Some(value) = content_type {
+            builder = builder.header("content-type", value);
+        }
+        if let Some(body) = self.body {
+            builder = builder.body(body);
+        }
+        let mut response = builder.send().await.map_err(|e| classify(&e))?;
         let status = response.status().as_u16();
         let headers = response.headers().clone();
         let mut body = Vec::new();

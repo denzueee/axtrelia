@@ -23,12 +23,15 @@ async fn serve() -> Server {
         .route(
             "/echo",
             any(|headers: Headers, body: String| async move {
-                let auth = headers
-                    .get("authorization")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or_default()
-                    .to_string();
-                format!("{auth}|{body}")
+                let all = |name: &str| {
+                    headers
+                        .get_all(name)
+                        .iter()
+                        .filter_map(|v| v.to_str().ok())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                };
+                format!("{}|{}|{body}", all("authorization"), all("content-type"))
             }),
         )
         .route(
@@ -101,8 +104,32 @@ async fn an_opened_address_is_reachable_and_carries_headers_and_body() {
             .await
             .unwrap();
         assert_eq!(reply.status, 200);
-        assert_eq!(reply.body, br#"Bearer t0ken|{"a":1}"#);
+        assert_eq!(reply.body, br#"Bearer t0ken|application/json|{"a":1}"#);
     }
+}
+
+#[tokio::test]
+async fn a_chosen_content_type_is_sent_once() {
+    let server = serve().await;
+    let url = format!("http://127.0.0.1:{}/echo", server.port);
+    let reply = loopback_open()
+        .request(Method::POST, &url)
+        .unwrap()
+        .json(&serde_json::json!(1))
+        .header("Content-Type", "application/vnd.api+json")
+        .send(1024)
+        .await
+        .unwrap();
+    assert_eq!(reply.body, b"|application/vnd.api+json|1");
+}
+
+#[test]
+fn a_call_prints_neither_its_address_nor_its_headers() {
+    let call = loopback_open()
+        .request(Method::GET, "http://127.0.0.1:9/?key=s3cret")
+        .unwrap()
+        .header("x-api-key", "s3cret");
+    assert_eq!(format!("{call:?}"), "Call { .. }");
 }
 
 #[tokio::test]

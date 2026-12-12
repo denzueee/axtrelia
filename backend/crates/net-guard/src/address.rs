@@ -21,8 +21,9 @@ enum Class {
 
 fn v4(ip: Ipv4Addr) -> Class {
     let [a, b, c, _] = ip.octets();
-    // Metadata service in the shared address space, used by at least one cloud.
-    if ip == Ipv4Addr::new(100, 100, 100, 200) {
+    // Cloud platform services that sit outside the link-local range: a metadata service in
+    // the shared address space and a host agent on a public address.
+    if ip == Ipv4Addr::new(100, 100, 100, 200) || ip == Ipv4Addr::new(168, 63, 129, 16) {
         return Class::Closed;
     }
     match (a, b, c) {
@@ -52,8 +53,8 @@ fn v6(ip: Ipv6Addr) -> Class {
     if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
         return embedded(s[6], s[7]);
     }
-    // Metadata service in the unique local range.
-    if ip == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x254) {
+    // Cloud metadata and credential services in the unique local range.
+    if s[..2] == [0xfd00, 0x0ec2] || ip == Ipv6Addr::new(0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254) {
         return Class::Closed;
     }
     if s[0] & 0xfe00 == 0xfc00 {
@@ -161,6 +162,9 @@ mod tests {
             "127.255.0.1",
             "169.254.169.254",
             "100.100.100.200",
+            "168.63.129.16",
+            "fd00:ec2::23",
+            "fd20:ce::254",
             "192.0.2.1",
             "198.18.0.1",
             "224.0.0.1",
