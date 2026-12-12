@@ -110,7 +110,9 @@ Hard rules:
 
 Every new endpoint adds its row to a generated permission test table; the build fails when an endpoint has no declared permission. Built as `control_api::access`: a route cannot be added without its access, and `tests/api_hierarchy.rs` runs the unauthenticated, other-tenant and missing-permission cases for every declared route.
 
-Covered today: N-01 (by workspace and project id), N-02, N-03, N-06, N-07 and N-09 (zero rows; logging the error is not done). The others need features that do not exist yet: N-04 and N-05 workflows and deployments (M5, M8), N-08 service accounts, N-10 device writes.
+Covered today: N-01 (by workspace and project id), N-02, N-03, N-04 (an integration developer deploys outside production and is refused in it, `api_deployments.rs`), N-05 (an operator cannot design or change a workflow, `api_workflows.rs`), N-06, N-07 and N-09 (zero rows; logging the error is not done). The others need features that do not exist yet: N-08 service accounts, N-10 device writes.
+
+Production deployments add a rule of their own: the person who asked for one cannot approve it (`403`, `SELF_APPROVAL_NOT_ALLOWED`, kept in the audit log as a denied `deployment.approve`). `deployment.promote` is held by the organization owner and the workspace admin; an organization admin cannot promote.
 
 ## Implementation notes (`backend/crates/authz`)
 

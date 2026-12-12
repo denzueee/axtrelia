@@ -19,7 +19,7 @@ Universal system integration and orchestration platform: connect industrial devi
 | `docs/` | Design documents: requirements, architecture, decisions, contracts. Start at [docs/README.md](docs/README.md) |
 | `backend/` | Rust workspace: `shared-kernel`, `auth` (OIDC token verification), `authz`, `connector-sdk` (plugin contract and conformance suite), `net-guard` (outbound address policy and HTTP client), `connectors/rest`, `connectors/modbus-tcp` (read-only), `connectors/telegram` and `connectors/discord` (notification providers), `modbus-sim` (a Modbus device in memory for tests and the demonstration), `secrets` (envelope encryption), `connections` (configured connections and their credentials), `devices` (assets and data points), `workflows` (definitions, the canonical event, and durable runs), `notifications` (the record of messages sent), `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
 | `compose.yaml`, `infra/` | Local PostgreSQL and its role setup for development |
-| `frontend/` | The web app (React, TypeScript): sign-in, onboarding, connections, devices, workflows, runs and notifications so far |
+| `frontend/` | The web app (React, TypeScript): sign-in, onboarding, connections, devices, workflows, runs, deployments and notifications so far |
 | `design/` | Design tokens and the mockup of the web app; see [docs/11-ui-screens.md](docs/11-ui-screens.md) |
 
 ## Development
@@ -115,6 +115,8 @@ Any provider works if its access tokens are JWTs with one of those algorithms. `
 | `GET`, `POST .../environments/{env}/data-points`, `PATCH`, `DELETE .../data-points/{point}` | The values read from an asset, each through a connection and one read operation |
 | `POST .../data-points/{point}/read` | Read one data point now; the reading is audited |
 | `GET`, `POST .../projects/{project}/workflows`, `GET`, `PATCH`, `DELETE .../workflows/{workflow}` | Workflows; one is saved only if its definition can run |
+| `GET`, `POST .../workflows/{workflow}/versions` | Versions kept from a workflow's draft; they never change |
+| `GET`, `POST .../environments/{env}/deployments`, `POST .../deployments/{id}/approve`, `.../reject`, `.../rollback` | What runs in an environment. Production waits for a second person; a rollback puts the version before back |
 | `POST .../environments/{env}/workflows/{workflow}/run` | Start a run; the same `idempotency_key` is the same run |
 | `GET .../environments/{env}/executions`, `GET .../executions/{execution}` | Runs, newest first, and one with every step |
 | `GET .../environments/{env}/deliveries`, `POST .../environments/{env}/notifications/test` | The messages sent through channels, and a test message through one (a channel is a connection of Telegram or Discord) |

@@ -46,6 +46,13 @@ CREATE POLICY tenant_isolation ON projects
 -- workflows, executions and execution_steps: see backend/migrations/0005_workflows.up.sql. A
 -- run keeps a copy of its definition and a lease that says which worker drives it; `executions`
 -- also has a read-only policy for the dispatcher scope that finds unfinished runs.
+-- workflow_versions and deployments: see backend/migrations/0007_deployments.up.sql. A version is a
+-- copy of a draft that is never changed (the role can only select and insert). A deployment says
+-- which version runs in one environment: `pending_approval` (production only), `active`,
+-- `superseded`, `rejected` or `rolled_back`. At most one deployment per workflow and environment
+-- is active and at most one waits, both enforced by unique partial indexes. A rollback adds a new
+-- active row with `rollback_of`, so the history is only ever appended to. `executions.version_number`
+-- names the version a run used; it is empty for a run of the draft.
 -- deliveries: see backend/migrations/0006_notifications.up.sql. One row per message sent through
 -- a channel (a connection), by a run (execution and node) or a test, in state accepted, sent or
 -- failed; the idempotency key is unique per environment, so a retry updates the row.
@@ -100,9 +107,9 @@ Defaults to confirm with owner and customers: raw payloads short, canonical tele
 
 SQLx migrations, forward-only, one per change, reviewed with the permission and RLS checklist. A CI test applies all migrations to an empty database and asserts every table with `organization_id` has RLS forced. Backups: managed PostgreSQL point-in-time recovery; restore drill before first customer. `[poc]`
 
-## Implemented so far (migrations 0001 to 0005)
+## Implemented so far (migrations 0001 to 0007)
 
-Tables: `organizations`, `audit_log`, `users`, `memberships`, `role_bindings`, `workspaces`, `projects`, `environments`, `connections`, `connection_secrets`, `assets`, `data_points`, `workflows`, `executions`, `execution_steps`, `deliveries`. All have forced row-level security (a test fails the build otherwise).
+Tables: `organizations`, `audit_log`, `users`, `memberships`, `role_bindings`, `workspaces`, `projects`, `environments`, `connections`, `connection_secrets`, `assets`, `data_points`, `workflows`, `workflow_versions`, `deployments`, `executions`, `execution_steps`, `deliveries`. All have forced row-level security (a test fails the build otherwise).
 
 Three transaction-local settings, all set by the server and never copied from a request:
 
