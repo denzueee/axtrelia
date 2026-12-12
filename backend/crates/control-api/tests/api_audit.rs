@@ -46,6 +46,10 @@ async fn the_trail_lists_what_happened_newest_first_with_who_did_it() {
     assert_eq!(made["actor_name"], "ada");
     assert!(made["actor_id"].as_str().unwrap().starts_with("usr_"));
     assert!(made["id"].as_str().unwrap().starts_with("aud_"));
+    assert!(
+        made["resource_id"].as_str().unwrap().starts_with("wsp_"),
+        "{made}"
+    );
     assert_eq!(made["outcome"], "allowed");
     assert!(made["request_id"].as_str().unwrap().starts_with("req_"));
     assert_eq!(body["data"]["next"], Value::Null);

@@ -633,6 +633,8 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     await expect(me.getByText(/Whole organization/)).toBeVisible();
     await accessible(page);
     await me.getByRole("button", { name: /^Give a role to/ }).click();
+    await expect(me.getByRole("button", { name: "Give the role" })).toBeDisabled();
+    await me.getByLabel("Role").selectOption({ label: "Organization owner" });
     await me.getByRole("button", { name: "Give the role" }).click();
     await expect(me.getByRole("alert")).toBeVisible();
     await accessible(page);

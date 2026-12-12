@@ -1817,11 +1817,24 @@ describe("members", () => {
     expect(api.data.members[1]!.role_bindings).toHaveLength(2);
   });
 
+  test("no role is chosen for the person, so one click cannot hand over ownership", async () => {
+    const { user, writes } = open(MEMBERS, data());
+    const bobs = await card("Bob Chen");
+    await user.click(bobs.getByRole("button", { name: "Give a role to Bob Chen" }));
+    expect((bobs.getByLabelText("Role") as HTMLSelectElement).value).toBe("");
+    const give = bobs.getByRole("button", { name: "Give the role" }) as HTMLButtonElement;
+    expect(give.disabled).toBe(true);
+    await user.selectOptions(bobs.getByLabelText("Role"), "Viewer");
+    expect(give.disabled).toBe(false);
+    expect(writes()).toHaveLength(0);
+  });
+
   test("a grant that covers the whole organization names no place", async () => {
     const { user, writes } = open(MEMBERS, data());
     const bobs = await card("Bob Chen");
     await user.click(bobs.getByRole("button", { name: "Give a role to Bob Chen" }));
     expect(bobs.queryByLabelText("Project")).toBeNull();
+    await user.selectOptions(bobs.getByLabelText("Role"), "Organization owner");
     await user.click(bobs.getByRole("button", { name: "Give the role" }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]?.body).toEqual({
@@ -1852,6 +1865,7 @@ describe("members", () => {
     const { user } = open(MEMBERS, data());
     const mine = await card("Ada Rivera");
     await user.click(mine.getByRole("button", { name: "Give a role to Ada Rivera" }));
+    await user.selectOptions(mine.getByLabelText("Role"), "Organization owner");
     await user.click(mine.getByRole("button", { name: "Give the role" }));
     expect(await mine.findByText("You cannot change your own access.")).toBeTruthy();
     // The form stays, so nothing typed is lost.
@@ -2165,6 +2179,21 @@ describe("dashboard", () => {
     expect(tiles.getByRole("link", { name: /Connections: 0,/ })).toBeTruthy();
     await user.click(tiles.getByRole("link", { name: /Connections/ }));
     expect(path()).toBe(BASE);
+  });
+
+  test("a list the person may not read costs only its own tile", async () => {
+    const { api } = open(DASH);
+    api.failNext(
+      "GET",
+      "/runtimes",
+      new ApiError(403, "FORBIDDEN", "You may not do that.", [], "req_3"),
+    );
+    const tiles = within(await screen.findByRole("list", { name: "Summary" }));
+    expect(
+      tiles.getByRole("link", { name: /Runtimes online: —, your role does not show this/ }),
+    ).toBeTruthy();
+    expect(tiles.getByRole("link", { name: /Connections: 0,/ })).toBeTruthy();
+    expect(screen.queryByText("You may not do that.")).toBeNull();
   });
 
   test("counts what there is and links each count to its screen", async () => {

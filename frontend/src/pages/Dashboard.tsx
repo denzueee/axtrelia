@@ -11,6 +11,7 @@ import { type Delivery, notificationsPath } from "../lib/notifications.ts";
 import { type Facts, attentionOf, countsOf } from "../lib/overview.ts";
 import { type Runtime, runtimesPath } from "../lib/runtimes.ts";
 import { connectionsPath } from "../lib/tenant.ts";
+import { ApiError } from "../lib/api.ts";
 import { useKept, useLoad } from "../lib/useLoad.ts";
 import {
   type Execution,
@@ -24,27 +25,43 @@ import {
 import { useServices } from "../services.ts";
 
 const REFRESH_MS = 15_000;
+const NOT_YOURS = "your role does not show this";
 
 export function Dashboard() {
   const { api } = useServices();
   const { organization, project, environment } = useTenant();
   const env = environmentApiPath(organization.id, project.id, environment.id);
   const load = useLoad(env, async () => {
+    // Each list needs its own permission. A person who may not read one still gets the
+    // rest; that tile says so instead of showing a count that would be a lie.
+    const denied = new Set<string>();
+    const part = async <T,>(key: string, path: string): Promise<T[]> => {
+      try {
+        return await api.get<T[]>(path);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 403) {
+          denied.add(key);
+          return [];
+        }
+        throw error;
+      }
+    };
     const [connections, assets, points, runtimes, runs, workflows, deployments, deliveries] =
       await Promise.all([
-        api.get<Connection[]>(`${env}/connections`),
-        api.get<Asset[]>(`${env}/assets`),
-        api.get<DataPoint[]>(`${env}/data-points`),
-        api.get<Runtime[]>(`${env}/runtimes`),
-        api.get<Execution[]>(`${env}/executions`),
-        api.get<Workflow[]>(`${projectApiPath(organization.id, project.id)}/workflows`),
-        api.get<Deployment[]>(`${env}/deployments`),
-        api.get<Delivery[]>(`${env}/deliveries`),
+        part<Connection>("connections", `${env}/connections`),
+        part<Asset>("devices", `${env}/assets`),
+        part<DataPoint>("devices", `${env}/data-points`),
+        part<Runtime>("runtimes", `${env}/runtimes`),
+        part<Execution>("runs", `${env}/executions`),
+        part<Workflow>("workflows", `${projectApiPath(organization.id, project.id)}/workflows`),
+        part<Deployment>("deployments", `${env}/deployments`),
+        part<Delivery>("messages", `${env}/deliveries`),
       ]);
     return {
       connections,
       assets,
       points,
+      denied,
       facts: { runs, workflows, deployments, deliveries, runtimes },
     };
   });
@@ -62,6 +79,7 @@ export function Dashboard() {
   const now = new Date();
   const attention = shown ? attentionOf(shown.facts as Facts, where, now) : [];
   const counts = shown ? countsOf(shown.facts as Facts, now) : undefined;
+  const denied = shown?.denied ?? new Set<string>();
   const name = (id: string) =>
     shown?.facts.workflows.find((w) => w.id === id)?.name ?? "A workflow";
 
@@ -104,38 +122,62 @@ export function Dashboard() {
             <Tile
               to={connectionsPath(organization.id, project.id, environment.id)}
               label="Connections"
-              value={String(shown.connections.length)}
-              note="systems this project can reach"
+              value={denied.has("connections") ? "—" : String(shown.connections.length)}
+              note={denied.has("connections") ? NOT_YOURS : "systems this project can reach"}
             />
             <Tile
               to={devicesPath(organization.id, project.id, environment.id)}
               label="Devices"
-              value={String(shown.assets.length)}
-              note={`${shown.points.length} data points`}
+              value={denied.has("devices") ? "—" : String(shown.assets.length)}
+              note={denied.has("devices") ? NOT_YOURS : `${shown.points.length} data points`}
             />
             <Tile
               to={runtimesPath(organization.id, project.id, environment.id)}
               label="Runtimes online"
-              value={`${counts.runtimesOnline} of ${counts.runtimes}`}
-              note={counts.runtimes === 0 ? "none enrolled yet" : "reporting from the site"}
+              value={
+                denied.has("runtimes") ? "—" : `${counts.runtimesOnline} of ${counts.runtimes}`
+              }
+              note={
+                denied.has("runtimes")
+                  ? NOT_YOURS
+                  : counts.runtimes === 0
+                    ? "none enrolled yet"
+                    : "reporting from the site"
+              }
             />
             <Tile
               to={runsPath(organization.id, project.id, environment.id)}
               label="Recent runs"
-              value={`${counts.recentSucceeded} succeeded`}
-              note={`${counts.recentFailed} failed, ${counts.recentRunning} running`}
+              value={denied.has("runs") ? "—" : `${counts.recentSucceeded} succeeded`}
+              note={
+                denied.has("runs")
+                  ? NOT_YOURS
+                  : `${counts.recentFailed} failed, ${counts.recentRunning} running`
+              }
             />
             <Tile
               to={deploymentsPath(organization.id, project.id, environment.id)}
               label="Live workflows"
-              value={String(counts.live)}
-              note={`of ${shown.facts.workflows.length} designed`}
+              value={denied.has("deployments") ? "—" : String(counts.live)}
+              note={
+                denied.has("deployments")
+                  ? NOT_YOURS
+                  : `of ${shown.facts.workflows.length} designed`
+              }
             />
             <Tile
               to={notificationsPath(organization.id, project.id, environment.id)}
-              label="Messages"
-              value={String(shown.facts.deliveries.filter((d) => d.state === "sent").length)}
-              note={`${shown.facts.deliveries.filter((d) => d.state === "failed").length} not sent`}
+              label="Recent messages"
+              value={
+                denied.has("messages")
+                  ? "—"
+                  : `${shown.facts.deliveries.slice(0, 20).filter((d) => d.state === "sent").length} sent`
+              }
+              note={
+                denied.has("messages")
+                  ? NOT_YOURS
+                  : `${shown.facts.deliveries.slice(0, 20).filter((d) => d.state === "failed").length} not sent`
+              }
             />
           </ul>
 

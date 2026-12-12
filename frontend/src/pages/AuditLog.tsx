@@ -51,6 +51,8 @@ export function AuditLog() {
 
   const filter = (event: FormEvent) => {
     event.preventDefault();
+    // Older pages belong to the answer they came after; a new question starts from the top.
+    setLater(undefined);
     setAsked({ action, outcome });
   };
 

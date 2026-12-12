@@ -289,7 +289,8 @@ function GrantForm({
   onCancel: () => void;
 }) {
   const { api } = useServices();
-  const [role, setRole] = useState(roles[0]?.name ?? "");
+  // Nothing is chosen for the person: the first role in the list is owner.
+  const [role, setRole] = useState("");
   const [type, setType] = useState<ScopeType>("organization");
   const [scope, setScope] = useState(places.organization.id);
   const [until, setUntil] = useState("");
@@ -327,6 +328,7 @@ function GrantForm({
       <div className="field">
         <label htmlFor={`role-${member.id}`}>Role</label>
         <select id={`role-${member.id}`} value={role} onChange={(e) => setRole(e.target.value)}>
+          <option value="">Choose a role…</option>
           {roles.map((r) => (
             <option key={r.name} value={r.name}>
               {roleWord(r.name)}
