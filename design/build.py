@@ -116,8 +116,8 @@ def divider(width):
 def button(label, kind="secondary", link=None):
     styles = {
         "primary": ("accent/default", "text/on-accent", None),
-        "secondary": ("bg/surface", "text/primary", "border/default"),
-        "danger": ("bg/surface", "status/danger", "border/default"),
+        "secondary": ("bg/surface", "text/primary", "border/control"),
+        "danger": ("bg/surface", "status/danger", "border/control"),
     }
     fill, color, stroke = styles[kind]
     return row([text(label, "label", color, "medium")], name=f"Button/{kind}", pad=[8, 14, 8, 14],
@@ -134,7 +134,7 @@ def badge(label, tone="info"):
 def field(label, value, w, *, hint=None, error=None, mono=False, placeholder=False):
     box = row([text(value, "body", "text/muted" if placeholder else "text/primary", mono=mono)],
               name="Input", w=w, h=36, pad=[0, 12, 0, 12], fill="bg/surface",
-              stroke="status/danger" if error else "border/default", radius=RADIUS["control"])
+              stroke="status/danger" if error else "border/control", radius=RADIUS["control"])
     parts = [text(label, "label", weight="medium"), box]
     if error:
         parts.append(text(error, "caption", "status/danger", w=w))
@@ -208,7 +208,7 @@ def sidebar(active):
                text("Demo Industries", "label", weight="semibold"),
                text("Plant North / Cooling loop", "caption", "text/muted")],
               name="Organization switcher", gap=2, pad=12, w=SIDEBAR - 24,
-              stroke="border/default", radius=RADIUS["control"])
+              stroke="border/control", radius=RADIUS["control"])
     return col([row([wordmark()], pad=[4, 8, 12, 8]), org, col(items, name="Nav", gap=2)],
                name="Sidebar", w=SIDEBAR, h=H, gap=12, pad=12, fill="bg/surface",
                stroke="border/default")
@@ -265,10 +265,10 @@ def projects():
     return app("02 Projects", "Projects", "Demo Industries", [
         heading("Projects", "Workspace: Plant North", [button("New workspace"), button("New project", "primary")]),
         row([
-            project("Cooling loop", [("Production", "ok"), ("Staging", "ok")],
+            project("Cooling loop", [("Production: healthy", "ok"), ("Staging: healthy", "ok")],
                     "3 connections, 2 workflows", "connections"),
-            project("Energy reporting", [("Staging", "warn")], "1 connection, 1 workflow", "connections"),
-            project("Line 4 counters", [("Development", "info")], "No connections yet", "wizard"),
+            project("Energy reporting", [("Staging: degraded", "warn")], "1 connection, 1 workflow", "connections"),
+            project("Line 4 counters", [("Development: not set up", "info")], "No connections yet", "wizard"),
         ], name="Project cards", gap=16, cross="min"),
         text("Needs attention", "subtitle", weight="semibold"),
         attention,
@@ -284,7 +284,7 @@ def connections():
                          badge("Healthy", "ok"), "1 hour ago"],
                         ["Meter gateway", "Modbus TCP", text("10.20.0.31:502", "label", mono=True),
                          badge("Failing", "danger"), "5 minutes ago"],
-                    ], MAIN - 48, row_links=("wizard", "wizard", "wizard"))
+                    ], MAIN - 48)
     return app("03 Connections", "Connections", "Demo Industries / Cooling loop / Connections", [
         heading("Connections", "Devices and systems this project can reach.",
                 [button("New connection", "primary", link="wizard")]),
@@ -314,12 +314,11 @@ def wizard():
         text("Error class: TIMEOUT. The TCP connection opened, but no reply arrived within 3000 ms. "
              "Check the unit id and that the device accepts another client.", "label", "text/muted", w=520),
         divider(520),
-        row([dot("status/ok"), text("Resolve host", "label"), spacer(), text("1 ms", "label", "text/muted", mono=True)],
-            w=520, gap=8),
-        row([dot("status/ok"), text("Open TCP connection", "label"), spacer(),
-             text("14 ms", "label", "text/muted", mono=True)], w=520, gap=8),
-        row([dot("status/danger"), text("Read one register", "label"), spacer(),
-             text("3000 ms", "label", "text/muted", mono=True)], w=520, gap=8),
+        *[row([text(label, "label"), spacer(), text(duration, "label", "text/muted", mono=True),
+               badge(state, tone)], name="Test step", w=520, gap=12)
+          for label, duration, state, tone in (("Resolve host", "1 ms", "Passed", "ok"),
+                                               ("Open TCP connection", "14 ms", "Passed", "ok"),
+                                               ("Read one register", "3000 ms", "Failed", "danger"))],
         text("Request id req_01EXAMPLE", "caption", "text/muted", mono=True),
     ], w=552)
     return app("04 New connection", "Connections", "Demo Industries / Cooling loop / Connections / New", [
@@ -354,7 +353,7 @@ def designer(name="05 Workflow designer"):
 
     palette = card("Step palette", [text("Add a step", "label", weight="semibold")] + [
         row([text(label, "label")], name="Palette item", w=152, h=32, pad=[0, 10, 0, 10],
-            stroke="border/default", radius=RADIUS["control"])
+            stroke="border/control", radius=RADIUS["control"])
         for label in ("Condition", "Transform", "HTTP request", "Database query", "Notify", "Wait")
     ], w=176, gap=8, pad=12)
 
@@ -559,9 +558,11 @@ def main():
         run(more, work, final, source=base)
 
         for key, filename, _ in specs:
-            subprocess.run([CLI, "--no-system-fonts", "export", str(final), "--node", str(ids[key]),
-                            "--out", str(HERE / "exports" / f"{filename}.png")], check=True,
-                           capture_output=True)
+            done = subprocess.run([CLI, "--no-system-fonts", "export", str(final), "--node", str(ids[key]),
+                                   "--out", str(HERE / "exports" / f"{filename}.png")],
+                                  capture_output=True, text=True, encoding="utf-8")
+            if done.returncode != 0:
+                sys.exit(f"export of {filename} failed: {done.stderr.strip()}")
 
         # The prototype plays every top-level frame, so the extras are removed from its copy.
         proto = [{"command": "select.set", "params": {"ids": [ids[k] for k, _, _ in EXTRAS]}},

@@ -19,6 +19,11 @@ PAIRS += [
     ("accent/default", "accent/subtle", 4.5),
     ("text/primary", "accent/subtle", 4.5),
     ("status/danger", "bg/surface", 4.5),
+    ("text/muted", "accent/subtle", 4.5),
+    # The outline of an input or button is what makes it findable (WCAG 1.4.11).
+    ("border/control", "bg/surface", 3.0),
+    ("border/control", "bg/app", 3.0),
+    ("status/danger", "bg/app", 3.0),
 ]
 PAIRS += [(f"status/{tone}", f"status/{tone}-subtle", 4.5) for tone in ("ok", "warn", "danger", "info")]
 
