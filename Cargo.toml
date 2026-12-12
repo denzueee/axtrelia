@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-default-members = ["backend/crates/shared-kernel", "backend/crates/authz", "backend/crates/shared-infra", "backend/crates/control-api", "backend/crates/audit", "backend/crates/tenancy", "backend/crates/auth"]
-members = ["backend/crates/shared-kernel", "backend/crates/control-api", "backend/crates/authz", "backend/crates/shared-infra", "backend/crates/test-support", "backend/crates/audit", "backend/crates/tenancy", "backend/crates/auth"]
+default-members = ["backend/crates/shared-kernel", "backend/crates/authz", "backend/crates/shared-infra", "backend/crates/control-api", "backend/crates/audit", "backend/crates/tenancy", "backend/crates/auth", "backend/crates/connector-sdk"]
+members = ["backend/crates/shared-kernel", "backend/crates/control-api", "backend/crates/authz", "backend/crates/shared-infra", "backend/crates/test-support", "backend/crates/audit", "backend/crates/tenancy", "backend/crates/auth", "backend/crates/connector-sdk"]
 
 [workspace.package]
 edition = "2024"

@@ -1,0 +1,402 @@
+//! The manifest every plugin ships, checked when it is loaded.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use jsonschema::Validator;
+use jsonschema::error::ValidationErrorKind;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::error::{ConfigError, FieldIssue};
+
+/// How much of an unknown property's name an error repeats.
+const MAX_ECHOED_NAME: usize = 64;
+
+/// How property names that hold a secret end, ignoring case, `_`, `-` and a plural `s`. A
+/// manifest may not declare one as plain configuration.
+const SECRET_SUFFIXES: &[&str] = &[
+    "password",
+    "passwd",
+    "passphrase",
+    "secret",
+    "secretkey",
+    "accesskey",
+    "privatekey",
+    "apikey",
+    "token",
+    "credential",
+    "authorization",
+    "cookie",
+];
+
+/// The JSON Schema keywords settings may use. References, combinators and pattern properties
+/// are left out, so every field of a connection's settings is declared where it can be checked
+/// and rendered as a form.
+const SETTING_KEYWORDS: &[&str] = &[
+    "type",
+    "title",
+    "description",
+    "default",
+    "properties",
+    "required",
+    "additionalProperties",
+    "items",
+    "enum",
+    "const",
+    "format",
+    "pattern",
+    "minLength",
+    "maxLength",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "minItems",
+    "maxItems",
+    "uniqueItems",
+    "minProperties",
+    "maxProperties",
+    "x-secret",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Category {
+    Industrial,
+    Web,
+    Database,
+    Messaging,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Capability {
+    Read,
+    Write,
+    SubscribePoll,
+    SubscribePush,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OperationKind {
+    Read,
+    Write,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Operation {
+    pub id: String,
+    pub kind: OperationKind,
+    pub input_schema: Value,
+    pub output_schema: Value,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Egress {
+    /// Only addresses on the public internet.
+    Public,
+    /// Private ranges too, when the organization's policy agrees.
+    PrivateAllowed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Network {
+    pub egress: Egress,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Writes {
+    None,
+    /// The plugin has write operations; the host applies the write policy to them.
+    Policy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Security {
+    pub writes: Writes,
+}
+
+/// The manifest as written in `manifest.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManifestSpec {
+    pub manifest_version: u32,
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub category: Category,
+    pub protocol: String,
+    pub runtime_compat: String,
+    pub capabilities: Vec<Capability>,
+    pub operations: Vec<Operation>,
+    pub config_schema: Value,
+    pub auth_schema: Value,
+    #[serde(default)]
+    pub ui_schema: Value,
+    pub required_permissions: Vec<String>,
+    pub network: Network,
+    pub security: Security,
+    #[serde(default)]
+    pub docs_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ManifestError {
+    #[error("the manifest is not valid JSON of the expected shape: {0}")]
+    Shape(String),
+    #[error("the manifest is not valid: {0}")]
+    Rule(String),
+}
+
+fn rule<T>(message: impl Into<String>) -> Result<T, ManifestError> {
+    Err(ManifestError::Rule(message.into()))
+}
+
+/// A checked manifest with its schemas compiled.
+#[derive(Debug)]
+pub struct Manifest {
+    spec: ManifestSpec,
+    config: Validator,
+    auth: Validator,
+    operations: BTreeMap<String, (Validator, Validator)>,
+}
+
+impl Manifest {
+    pub fn parse(json: &str) -> Result<Self, ManifestError> {
+        let spec: ManifestSpec =
+            serde_json::from_str(json).map_err(|e| ManifestError::Shape(e.to_string()))?;
+        check_identity(&spec)?;
+        check_operations(&spec)?;
+        check_setting("config_schema", &spec.config_schema)?;
+        check_setting("auth_schema", &spec.auth_schema)?;
+        check_no_secrets(&spec.config_schema)?;
+        check_auth_properties(&spec.auth_schema)?;
+        let config = compile_closed_object("config_schema", &spec.config_schema)?;
+        let auth = compile_closed_object("auth_schema", &spec.auth_schema)?;
+        let mut operations = BTreeMap::new();
+        for op in &spec.operations {
+            let input = compile_closed_object("input_schema", &op.input_schema)?;
+            let output = compile("output_schema", &op.output_schema)?;
+            operations.insert(op.id.clone(), (input, output));
+        }
+        Ok(Self {
+            spec,
+            config,
+            auth,
+            operations,
+        })
+    }
+
+    pub fn spec(&self) -> &ManifestSpec {
+        &self.spec
+    }
+
+    pub fn id(&self) -> &str {
+        &self.spec.id
+    }
+
+    pub fn operation(&self, id: &str) -> Option<&Operation> {
+        self.spec.operations.iter().find(|op| op.id == id)
+    }
+
+    /// Checks settings against `config_schema` and `auth_schema`.
+    pub fn validate_settings(&self, config: &Value, auth: &Value) -> Result<(), ConfigError> {
+        let mut issues = issues("config", &self.config, config);
+        issues.extend(self::issues("auth", &self.auth, auth));
+        if issues.is_empty() {
+            Ok(())
+        } else {
+            Err(ConfigError(issues))
+        }
+    }
+
+    pub(crate) fn input_is_valid(&self, op: &str, input: &Value) -> bool {
+        self.operations
+            .get(op)
+            .is_some_and(|(schema, _)| schema.is_valid(input))
+    }
+
+    pub(crate) fn output_is_valid(&self, op: &str, output: &Value) -> bool {
+        self.operations
+            .get(op)
+            .is_some_and(|(_, schema)| schema.is_valid(output))
+    }
+}
+
+/// Field and rule only: the validator's own messages quote the value, which may be a secret.
+fn issues(prefix: &str, schema: &Validator, value: &Value) -> Vec<FieldIssue> {
+    let mut found = Vec::new();
+    for error in schema.iter_errors(value) {
+        let parent = format!("{prefix}{}", error.instance_path());
+        let issue = error.kind().keyword().to_string();
+        // These two are reported on the object; a form needs the property.
+        let names: Vec<String> = match error.kind() {
+            ValidationErrorKind::Required { property } => {
+                property.as_str().map(str::to_string).into_iter().collect()
+            }
+            ValidationErrorKind::AdditionalProperties { unexpected } => unexpected.clone(),
+            _ => Vec::new(),
+        };
+        if names.is_empty() {
+            found.push(FieldIssue {
+                field: parent,
+                issue,
+            });
+            continue;
+        }
+        for name in names {
+            // A name the caller made up is echoed only in part.
+            let name: String = name.chars().take(MAX_ECHOED_NAME).collect();
+            found.push(FieldIssue {
+                field: format!("{parent}/{name}"),
+                issue: issue.clone(),
+            });
+        }
+    }
+    found
+}
+
+fn check_identity(spec: &ManifestSpec) -> Result<(), ManifestError> {
+    if spec.manifest_version != 1 {
+        return rule("manifest_version must be 1");
+    }
+    let id_ok = (2..=64).contains(&spec.id.len())
+        && spec
+            .id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !id_ok {
+        return rule("id must be 2 to 64 lowercase letters, digits or hyphens");
+    }
+    let parts: Vec<&str> = spec.version.split('.').collect();
+    if parts.len() != 3 || parts.iter().any(|p| p.parse::<u32>().is_err()) {
+        return rule("version must be major.minor.patch");
+    }
+    if spec.name.trim().is_empty() || spec.protocol.trim().is_empty() {
+        return rule("name and protocol are required");
+    }
+    Ok(())
+}
+
+fn check_operations(spec: &ManifestSpec) -> Result<(), ManifestError> {
+    if spec.operations.is_empty() {
+        return rule("at least one operation is required");
+    }
+    let mut seen = BTreeSet::new();
+    for op in &spec.operations {
+        if !seen.insert(op.id.as_str()) {
+            return rule(format!("operation {} is declared twice", op.id));
+        }
+    }
+    let writes = spec
+        .operations
+        .iter()
+        .any(|op| op.kind == OperationKind::Write);
+    let declared = spec.capabilities.contains(&Capability::Write);
+    if writes != declared || writes != (spec.security.writes == Writes::Policy) {
+        return rule("write operations, the write capability and security.writes must agree");
+    }
+    Ok(())
+}
+
+fn compile(what: &str, schema: &Value) -> Result<Validator, ManifestError> {
+    jsonschema::draft202012::new(schema)
+        .map_err(|_| ManifestError::Rule(format!("{what} is not a usable JSON Schema")))
+}
+
+/// Settings and operation inputs must refuse fields they do not know, so a typo is an error
+/// instead of a silently ignored setting.
+fn compile_closed_object(what: &str, schema: &Value) -> Result<Validator, ManifestError> {
+    let closed = schema.get("type") == Some(&Value::from("object"))
+        && schema.get("additionalProperties") == Some(&Value::Bool(false));
+    if !closed {
+        return rule(format!(
+            "{what} must be an object with additionalProperties false"
+        ));
+    }
+    compile(what, schema)
+}
+
+/// Every node of a settings schema says what it accepts: a known keyword set, one type, and
+/// for objects either no other properties or other properties of a declared shape.
+fn check_setting(path: &str, schema: &Value) -> Result<(), ManifestError> {
+    let Some(map) = schema.as_object() else {
+        return rule(format!("{path} must be a schema object"));
+    };
+    if let Some(keyword) = map.keys().find(|k| !SETTING_KEYWORDS.contains(&k.as_str())) {
+        return rule(format!(
+            "{path} uses {keyword}, which settings do not allow"
+        ));
+    }
+    match map.get("type").and_then(Value::as_str) {
+        Some("string" | "integer" | "number" | "boolean") => Ok(()),
+        Some("array") => match map.get("items") {
+            Some(items) => check_setting(&format!("{path}/items"), items),
+            None => rule(format!("{path} must declare items")),
+        },
+        Some("object") => {
+            if let Some(properties) = map.get("properties").and_then(Value::as_object) {
+                for (name, property) in properties {
+                    check_setting(&format!("{path}/{name}"), property)?;
+                }
+            }
+            match map.get("additionalProperties") {
+                Some(Value::Bool(false)) => Ok(()),
+                Some(other @ Value::Object(_)) => check_setting(&format!("{path}/*"), other),
+                _ => rule(format!(
+                    "{path} must set additionalProperties to false or a schema"
+                )),
+            }
+        }
+        _ => rule(format!("{path} must declare one type")),
+    }
+}
+
+fn looks_secret(name: &str) -> bool {
+    let name = name.to_ascii_lowercase().replace(['-', '_'], "");
+    let name = name.strip_suffix('s').unwrap_or(&name);
+    SECRET_SUFFIXES.iter().any(|s| name.ends_with(s))
+}
+
+/// Configuration is stored as it is sent, so no part of it may be a secret.
+fn check_no_secrets(schema: &Value) -> Result<(), ManifestError> {
+    match schema {
+        Value::Object(map) => {
+            if map.get("x-secret") == Some(&Value::Bool(true)) {
+                return rule("config_schema must not hold secrets; declare them in auth_schema");
+            }
+            if let Some(Value::Object(properties)) = map.get("properties")
+                && let Some(name) = properties.keys().find(|n| looks_secret(n))
+            {
+                return rule(format!(
+                    "config property {name} looks like a secret; declare it in auth_schema"
+                ));
+            }
+            map.values().try_for_each(check_no_secrets)
+        }
+        Value::Array(items) => items.iter().try_for_each(check_no_secrets),
+        _ => Ok(()),
+    }
+}
+
+/// Credentials are flat strings, and the ones that are secrets say so.
+fn check_auth_properties(schema: &Value) -> Result<(), ManifestError> {
+    let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
+        return Ok(());
+    };
+    for (name, property) in properties {
+        if property.get("type") != Some(&Value::from("string")) {
+            return rule(format!("auth property {name} must be a string"));
+        }
+        if looks_secret(name) && property.get("x-secret") != Some(&Value::Bool(true)) {
+            return rule(format!("auth property {name} must be marked x-secret"));
+        }
+    }
+    Ok(())
+}

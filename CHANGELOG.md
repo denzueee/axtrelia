@@ -4,6 +4,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Added
+- `connector-sdk` crate: plugin manifest checks, connector traits, a host layer that refuses writes and enforces schemas and deadlines, and a conformance suite.
+
 ## [0.2.0] - 2026-12-12
 
 Milestone M1: tenancy and access control.
