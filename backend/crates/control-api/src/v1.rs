@@ -2,12 +2,14 @@
 //! it requires.
 
 mod connections;
+mod devices;
 mod members;
 
 use authz::EnvironmentKind;
 use authz::permissions::{
     CONNECTION_CREATE, CONNECTION_DELETE, CONNECTION_TEST, CONNECTION_UPDATE, CONNECTION_VIEW,
-    ORGANIZATION_MANAGE, PROJECT_CREATE, PROJECT_MANAGE, WORKSPACE_CREATE,
+    DEVICE_COMMAND_READ, DEVICE_MANAGE, DEVICE_VIEW, ORGANIZATION_MANAGE, PROJECT_CREATE,
+    PROJECT_MANAGE, WORKSPACE_CREATE,
 };
 use axum::Router;
 use axum::extract::State;
@@ -41,6 +43,14 @@ const CONNECTION_DRAFT_TEST: &str =
     "/organizations/{org}/projects/{project}/environments/{env}/connections/test";
 const CONNECTION_STORED_TEST: &str =
     "/organizations/{org}/projects/{project}/environments/{env}/connections/{connection}/test";
+
+const ASSETS: &str = "/organizations/{org}/projects/{project}/environments/{env}/assets";
+const ASSET: &str = "/organizations/{org}/projects/{project}/environments/{env}/assets/{asset}";
+const DATA_POINTS: &str = "/organizations/{org}/projects/{project}/environments/{env}/data-points";
+const DATA_POINT: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/data-points/{point}";
+const DATA_POINT_READ: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/data-points/{point}/read";
 
 /// The declaration of every endpoint. Adding one here is the only way to add one.
 pub fn api(state: AppState) -> ApiRouter {
@@ -93,7 +103,47 @@ pub fn api(state: AppState) -> ApiRouter {
             connections::update,
         )
         .endpoint(Post, CONNECTION_STORED_TEST, test, connections::test_stored)
+        .endpoint(Get, ASSETS, Requires(DEVICE_VIEW), devices::list_assets)
+        .endpoint(Post, ASSETS, Requires(DEVICE_MANAGE), devices::create_asset)
+        .endpoint(Patch, ASSET, Requires(DEVICE_MANAGE), devices::update_asset)
+        .endpoint(
+            Get,
+            DATA_POINTS,
+            Requires(DEVICE_VIEW),
+            devices::list_points,
+        )
+        .endpoint(
+            Post,
+            DATA_POINTS,
+            Requires(DEVICE_MANAGE),
+            devices::create_point,
+        )
+        .endpoint(
+            Patch,
+            DATA_POINT,
+            Requires(DEVICE_MANAGE),
+            devices::update_point,
+        )
+        .endpoint(
+            Post,
+            DATA_POINT_READ,
+            Requires(DEVICE_COMMAND_READ),
+            devices::read_point,
+        )
         // Deletions come last: the generated tests call the routes in this order.
+        .endpoint(
+            Delete,
+            DATA_POINT,
+            Requires(DEVICE_MANAGE),
+            devices::delete_point,
+        )
+        .endpoint(
+            Delete,
+            ASSET,
+            Requires(DEVICE_MANAGE),
+            devices::delete_asset,
+        )
+        // A connection that data points read through cannot be removed, so it goes after them.
         .endpoint(
             Delete,
             CONNECTION,

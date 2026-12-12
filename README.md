@@ -17,9 +17,9 @@ Universal system integration and orchestration platform: connect industrial devi
 | Path | Content |
 |---|---|
 | `docs/` | Design documents: requirements, architecture, decisions, contracts. Start at [docs/README.md](docs/README.md) |
-| `backend/` | Rust workspace: `shared-kernel`, `auth` (OIDC token verification), `authz`, `connector-sdk` (plugin contract and conformance suite), `net-guard` (outbound address policy and HTTP client), `connectors/rest` and `connectors/modbus-tcp` (read-only), `modbus-sim` (a Modbus device in memory for tests), `secrets` (envelope encryption), `connections` (configured connections and their credentials), `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
+| `backend/` | Rust workspace: `shared-kernel`, `auth` (OIDC token verification), `authz`, `connector-sdk` (plugin contract and conformance suite), `net-guard` (outbound address policy and HTTP client), `connectors/rest` and `connectors/modbus-tcp` (read-only), `modbus-sim` (a Modbus device in memory for tests), `secrets` (envelope encryption), `connections` (configured connections and their credentials), `devices` (assets and data points), `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
 | `compose.yaml`, `infra/` | Local PostgreSQL and its role setup for development |
-| `frontend/` | The web app (React, TypeScript): sign-in, onboarding and connections so far |
+| `frontend/` | The web app (React, TypeScript): sign-in, onboarding, connections and devices so far |
 | `design/` | Design tokens and the mockup of the web app; see [docs/11-ui-screens.md](docs/11-ui-screens.md) |
 
 ## Development
@@ -110,6 +110,9 @@ Any provider works if its access tokens are JWTs with one of those algorithms. `
 | `GET`, `POST .../environments/{env}/connections` | List or create connections. Credentials are stored encrypted and never returned |
 | `GET`, `PATCH`, `DELETE .../connections/{connection}` | Read, change or remove one. New settings need the credentials again |
 | `POST .../connections/test`, `POST .../connections/{connection}/test` | Test settings before saving them, or a stored connection |
+| `GET`, `POST .../environments/{env}/assets`, `PATCH`, `DELETE .../assets/{asset}` | The machines or systems you watch |
+| `GET`, `POST .../environments/{env}/data-points`, `PATCH`, `DELETE .../data-points/{point}` | The values read from an asset, each through a connection and one read operation |
+| `POST .../data-points/{point}/read` | Read one data point now; the reading is audited |
 
 Nobody can grant or remove access they do not hold, or change their own. Lists contain only what the caller can see, and anything outside the caller's organizations is `404`. The full rules are in [docs/07-api-conventions.md](docs/07-api-conventions.md).
 

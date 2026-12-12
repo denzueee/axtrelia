@@ -83,7 +83,8 @@
   "ui_schema": {
     "order": {
       "config": ["base_url", "auth_type", "api_key_header", "headers", "health_path"],
-      "auth": ["username", "password", "token", "api_key"]
+      "auth": ["username", "password", "token", "api_key"],
+      "input": { "get": ["path", "query"] }
     },
     "show_when": {
       "config/api_key_header": { "auth_type": ["api_key"] },

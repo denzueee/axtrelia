@@ -178,6 +178,70 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     const card = page.getByRole("listitem", { name: "Chiller" });
     await card.getByRole("button", { name: "Test" }).click();
     await expect(card.getByText("It works")).toBeVisible();
+  });
+
+  await test.step("an asset gets a data point, and reading it shows the device's value", async () => {
+    await page.getByRole("link", { name: "Devices" }).click();
+    await expect(page.getByText("No assets in Staging yet")).toBeVisible();
+    await accessible(page);
+    await page.getByRole("link", { name: "Add the first asset" }).click();
+    await page.getByLabel("Name (required)").fill("Chiller 1");
+    await page.getByLabel("Description").fill("North hall");
+    await accessible(page);
+    await page.getByRole("button", { name: "Save" }).click();
+
+    const asset = page.getByRole("listitem", { name: "Chiller 1" });
+    await expect(asset.getByText("No data points yet.")).toBeVisible();
+    await asset.getByRole("link", { name: "Add data point" }).click();
+    await page.getByLabel("Name (required)").fill("Outlet temperature");
+    await page.getByLabel("Unit").fill("°C");
+    await page.getByLabel("Connection (required)").selectOption({ label: "Chiller" });
+    await page.getByLabel("Table (required)").selectOption("holding");
+    await page.getByLabel("Address (required)").fill("100");
+    await page.getByLabel("Count (required)").fill("1");
+    await page.getByLabel("Data type").selectOption("u16");
+    await expect(page.getByLabel("Value in the reading")).toHaveValue("/values/0");
+    await accessible(page);
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect(asset.getByText("Not read yet")).toBeVisible();
+    await asset.getByRole("button", { name: "Read Outlet temperature" }).click();
+    await expect(asset.getByText("42", { exact: true })).toBeVisible();
+    await expect(asset.getByText("°C", { exact: true })).toBeVisible();
+    await accessible(page);
+  });
+
+  await test.step("a refused input is shown, and nothing is stored", async () => {
+    const asset = page.getByRole("listitem", { name: "Chiller 1" });
+    await asset.getByRole("link", { name: "Edit Outlet temperature" }).click();
+    await page.getByLabel("Count (required)").fill("999");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(
+      page.getByText("These values do not fit the operation. Check the ranges."),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/points\//);
+    await page.getByRole("link", { name: "Back to devices" }).click();
+  });
+
+  await test.step("a connection that a data point reads through cannot be deleted", async () => {
+    await page.getByRole("link", { name: "Connections" }).click();
+    const card = page.getByRole("listitem", { name: "Chiller" });
+    await card.getByRole("button", { name: "Delete" }).click();
+    await card.getByRole("button", { name: "Delete it" }).click();
+    await expect(card.getByText("data points still read through it")).toBeVisible();
+    await expect(card).toBeVisible();
+  });
+
+  await test.step("removing the asset takes its data points and frees the connection", async () => {
+    await page.getByRole("link", { name: "Devices" }).click();
+    const asset = page.getByRole("listitem", { name: "Chiller 1" });
+    await asset.getByRole("button", { name: "Delete Chiller 1" }).click();
+    await expect(asset.getByText("Delete Chiller 1 and its 1 data points?")).toBeVisible();
+    await asset.getByRole("button", { name: "Delete it" }).click();
+    await expect(page.getByText("No assets in Staging yet")).toBeVisible();
+
+    await page.getByRole("link", { name: "Connections" }).click();
+    const card = page.getByRole("listitem", { name: "Chiller" });
     await card.getByRole("button", { name: "Delete" }).click();
     await card.getByRole("button", { name: "Delete it" }).click();
     await expect(card).toHaveCount(0);

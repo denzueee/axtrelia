@@ -3,9 +3,12 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation } from "react-router
 
 import { Shell } from "./components/Shell.tsx";
 import { Loading } from "./components/ui.tsx";
+import { AssetForm } from "./pages/AssetForm.tsx";
 import { ConnectionForm } from "./pages/ConnectionForm.tsx";
 import { Connections } from "./pages/Connections.tsx";
+import { Devices } from "./pages/Devices.tsx";
 import { Enter } from "./pages/Enter.tsx";
+import { PointForm } from "./pages/PointForm.tsx";
 import { Callback, SignIn } from "./pages/SignIn.tsx";
 import { Welcome } from "./pages/Welcome.tsx";
 import { useServices } from "./services.ts";
@@ -45,6 +48,11 @@ export function App() {
           <Route path="connections" element={<Connections />} />
           <Route path="connections/new" element={<ConnectionForm />} />
           <Route path="connections/:connection" element={<ConnectionForm />} />
+          <Route path="devices" element={<Devices />} />
+          <Route path="devices/new" element={<AssetForm />} />
+          <Route path="devices/:asset" element={<AssetForm />} />
+          <Route path="devices/:asset/points/new" element={<PointForm />} />
+          <Route path="devices/:asset/points/:point" element={<PointForm />} />
         </Route>
       </Route>
       <Route

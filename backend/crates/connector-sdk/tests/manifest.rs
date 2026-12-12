@@ -197,6 +197,21 @@ fn a_field_order_names_every_field_once() {
 }
 
 #[test]
+fn an_operation_input_order_names_every_field_once() {
+    parse(|m| m["ui_schema"] = json!({ "order": { "input": { "echo": ["text"] } } })).unwrap();
+    for input in [
+        json!({ "echo": [] }),
+        json!({ "echo": ["text", "text"] }),
+        json!({ "echo": ["other"] }),
+        json!({ "echo": "text" }),
+        json!({ "missing": ["text"] }),
+        json!(["text"]),
+    ] {
+        refused(|m| m["ui_schema"] = json!({ "order": { "input": input } }));
+    }
+}
+
+#[test]
 fn a_shown_when_rule_points_from_a_declared_field_to_a_choice() {
     fn with(rules: Value) -> impl FnOnce(&mut Value) {
         move |m| {

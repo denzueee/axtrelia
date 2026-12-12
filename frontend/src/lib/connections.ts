@@ -8,12 +8,20 @@ export interface Manifest {
   category: "industrial" | "web" | "database" | "messaging";
   protocol: string;
   capabilities: string[];
+  operations: Operation[];
   config_schema: JsonSchema;
   auth_schema: JsonSchema;
   ui_schema?: {
-    order?: { config?: string[]; auth?: string[] };
+    order?: { config?: string[]; auth?: string[]; input?: Record<string, string[]> };
     show_when?: Record<string, Record<string, unknown[]>>;
   } | null;
+}
+
+export interface Operation {
+  id: string;
+  kind: "read" | "write";
+  input_schema: JsonSchema;
+  output_schema: JsonSchema;
 }
 
 export interface Connection {

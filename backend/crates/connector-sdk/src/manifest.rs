@@ -219,7 +219,8 @@ impl Manifest {
         }
     }
 
-    pub(crate) fn input_is_valid(&self, op: &str, input: &Value) -> bool {
+    /// Whether an input matches the schema of an operation, for callers that store one.
+    pub fn input_is_valid(&self, op: &str, input: &Value) -> bool {
         self.operations
             .get(op)
             .is_some_and(|(schema, _)| schema.is_valid(input))
@@ -397,31 +398,57 @@ fn check_ui_schema(ui_schema: &Value) -> Result<(), ManifestError> {
     }
 }
 
-/// JSON objects have no order, so a form takes it from `ui_schema.order`. A list that is
-/// given must name every field of its schema once.
+/// JSON objects have no order, so a form takes it from `ui_schema.order`: `config` and `auth`
+/// for the settings, and `input` for the fields of an operation, as an object from operation id
+/// to list. A list that is given must name every field of its schema once.
 fn check_field_order(spec: &ManifestSpec) -> Result<(), ManifestError> {
     for (part, schema) in [("config", &spec.config_schema), ("auth", &spec.auth_schema)] {
-        let order = &spec.ui_schema["order"][part];
-        if order.is_null() {
-            continue;
-        }
-        let listed: Option<Vec<&str>> = order
-            .as_array()
-            .and_then(|names| names.iter().map(Value::as_str).collect());
-        let Some(mut listed) = listed else {
-            return rule(format!("ui_schema.order.{part} must be a list of names"));
-        };
-        listed.sort_unstable();
-        let mut declared: Vec<&str> = schema["properties"]
-            .as_object()
-            .map(|p| p.keys().map(String::as_str).collect())
-            .unwrap_or_default();
-        declared.sort_unstable();
-        if listed != declared {
+        names_each_once(
+            &spec.ui_schema["order"][part],
+            schema,
+            &format!("ui_schema.order.{part}"),
+        )?;
+    }
+    let input = &spec.ui_schema["order"]["input"];
+    if input.is_null() {
+        return Ok(());
+    }
+    let Some(per_operation) = input.as_object() else {
+        return rule("ui_schema.order.input must be an object of operation ids");
+    };
+    for (id, order) in per_operation {
+        let Some(operation) = spec.operations.iter().find(|op| &op.id == id) else {
             return rule(format!(
-                "ui_schema.order.{part} must name every field of the schema once"
+                "ui_schema.order.input names an operation that is not declared: {id}"
             ));
-        }
+        };
+        names_each_once(
+            order,
+            &operation.input_schema,
+            &format!("ui_schema.order.input.{id}"),
+        )?;
+    }
+    Ok(())
+}
+
+fn names_each_once(order: &Value, schema: &Value, what: &str) -> Result<(), ManifestError> {
+    if order.is_null() {
+        return Ok(());
+    }
+    let listed: Option<Vec<&str>> = order
+        .as_array()
+        .and_then(|names| names.iter().map(Value::as_str).collect());
+    let Some(mut listed) = listed else {
+        return rule(format!("{what} must be a list of names"));
+    };
+    listed.sort_unstable();
+    let mut declared: Vec<&str> = schema["properties"]
+        .as_object()
+        .map(|p| p.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+    declared.sort_unstable();
+    if listed != declared {
+        return rule(format!("{what} must name every field of the schema once"));
     }
     Ok(())
 }

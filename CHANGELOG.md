@@ -9,6 +9,13 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - `modbus-sim`: a Modbus device in memory, with faults on demand, for tests and demonstrations.
 - `net_guard::connect_tcp`: TCP connections through the same address guard as HTTP.
 - The web app shows the Modbus form, drawn from its manifest like every other.
+- Device registry: migration `0004` and the `devices` crate, with assets and the data points read from them, each through a connection and one read operation.
+- Endpoints to list, create, change and delete assets and data points, and to read a data point now (audited as `data_point.read`).
+- Devices screen in the web app: assets with their data points, read one or all, and forms drawn from the operation's input schema.
+- `ui_schema.order.input` gives the field order of an operation's input; the manifest check requires every input property to be named once.
+
+### Changed
+- A connection that data points read through cannot be deleted: `409`.
 
 ## [0.4.0] - 2026-12-12
 

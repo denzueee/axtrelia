@@ -53,7 +53,8 @@ Codes are stable strings, upper snake case, listed in the OpenAPI document. Erro
 | Catalogue (built) | `GET /organizations/{org}/connectors`: each manifest with its schemas | member |
 | Catalogue | `POST /connector-installs` | `organization.manage` |
 | Connections (built) | under `/organizations/{org}/projects/{project}/environments/{env}`: `GET`, `POST .../connections`, `GET`, `PATCH`, `DELETE .../connections/{connection}`, `POST .../connections/{connection}/test`, `POST .../connections/test` (settings in the body, nothing stored) | `connection.view`, `.create`, `.update`, `.delete`, `.test`; storing credentials also needs `secret.manage` |
-| Devices | `POST /connections/{id}/discover`, `POST /assets`, `POST /data-points` | `device.manage` |
+| Devices (built) | under `/organizations/{org}/projects/{project}/environments/{env}`: `GET`, `POST .../assets`; `PATCH`, `DELETE .../assets/{asset}`; `GET`, `POST .../data-points`; `PATCH`, `DELETE .../data-points/{point}`; `POST .../data-points/{point}/read` (one reading, audited, output over 64 KiB summarised). No route returns a single asset or data point: the lists do | `device.view`; `device.manage`; `device.command.read` for a reading |
+| Devices (planned) | `POST /connections/{id}/discover` | `device.manage` |
 | Workflows | `POST /workflows`, `POST /workflows/{id}/versions`, `POST /workflows/{id}/test` | `integration.design`, `integration.test` |
 | Deployments | `POST /deployments`, `POST /deployments/{id}/approve`, `POST /deployments/{id}/rollback` | `deployment.create`, `workflow.approve`, `deployment.rollback` |
 | Executions | `GET /executions`, `GET /executions/{id}` | `workflow.execute` or read scope |

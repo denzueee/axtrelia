@@ -36,6 +36,8 @@ struct Targets {
     new_user: String,
     environment: String,
     connection: String,
+    asset: String,
+    point: String,
 }
 
 impl Targets {
@@ -74,9 +76,32 @@ impl Targets {
                 json!({ "name": "Target", "connector_id": "rest", "config": unreachable() }),
             )
             .await;
+        let in_environment = format!(
+            "/organizations/{}/projects/{}/environments/{environment}",
+            owner.org, owner.project
+        );
+        let asset = api
+            .create(
+                "owner",
+                &format!("{in_environment}/assets"),
+                json!({ "name": "Target" }),
+            )
+            .await;
+        let point = api
+            .create(
+                "owner",
+                &format!("{in_environment}/data-points"),
+                json!({
+                    "name": "Target", "asset_id": asset, "connection_id": connection,
+                    "operation": "get", "input": { "path": "/status" },
+                }),
+            )
+            .await;
         Targets {
             environment,
             connection,
+            asset,
+            point,
             member: member.public(),
             binding: RoleBindingId(binding).public(),
             new_user: api.user("newcomer").await.public(),
@@ -90,6 +115,8 @@ impl Targets {
             .replace("{project}", &tenant.project)
             .replace("{env}", &self.environment)
             .replace("{connection}", &self.connection)
+            .replace("{asset}", &self.asset)
+            .replace("{point}", &self.point)
             .replace("{member}", &self.member)
             .replace("{binding}", &self.binding);
         assert!(
@@ -115,6 +142,10 @@ impl Targets {
                 "status": "active",
                 "connector_id": "rest",
                 "config": unreachable(),
+                "asset_id": self.asset,
+                "connection_id": self.connection,
+                "operation": "get",
+                "input": { "path": "/generated" },
             })),
         }
     }
@@ -143,7 +174,7 @@ async fn every_declared_endpoint_enforces_its_declaration() {
 
     let endpoints = endpoints();
     let viewer = authz::roles::find("viewer").unwrap();
-    assert!(endpoints.len() >= 21, "endpoint table is missing entries");
+    assert!(endpoints.len() >= 29, "endpoint table is missing entries");
     for endpoint in &endpoints {
         let path = targets.fill(endpoint.path, &owner);
         let label = format!("{:?} {}", endpoint.verb, endpoint.path);
