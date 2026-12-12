@@ -33,7 +33,7 @@ Contracts are `[rec]` and version 0. They freeze only after the first vertical s
 }
 ```
 
-`config_schema`, `auth_schema` and operation schemas are JSON Schema (draft 2020-12). The web app renders forms only from these schemas; no connector-specific form code lives in the frontend. JSON objects carry no order, so `ui_schema.order.config` and `.auth` list the fields in the order a form shows them.
+`config_schema`, `auth_schema` and operation schemas are JSON Schema (draft 2020-12). The web app renders forms only from these schemas; no connector-specific form code lives in the frontend. JSON objects carry no order, so `ui_schema.order.config` and `.auth` list the fields in the order a form shows them, and `ui_schema.order.input` does the same per operation (`{ "read_registers": ["table", "address", ...] }`). Every list names each property of its schema exactly once.
 
 Some fields apply only to one choice, for example a token only to bearer authentication. `ui_schema.show_when` says so: `{ "auth/token": { "auth_type": ["bearer"] } }` shows the field `auth/token` only while the config field `auth_type` is one of the listed values. While the choice is unset it takes its schema `default`, so the choice must be `required` or have one. A form sends no hidden field. The choice is a config field with an `enum` that is itself always shown, and a hidden field cannot be `required` by the schema; a rule that is stricter than this stays in `Connector::validate`.
 

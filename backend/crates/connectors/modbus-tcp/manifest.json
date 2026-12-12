@@ -65,7 +65,19 @@
   "ui_schema": {
     "order": {
       "config": ["host", "port", "unit_id", "timeout_ms"],
-      "auth": []
+      "auth": [],
+      "input": {
+        "read_registers": [
+          "table",
+          "address",
+          "count",
+          "data_type",
+          "byte_order",
+          "word_order",
+          "scale",
+          "offset"
+        ]
+      }
     }
   },
   "required_permissions": ["connection.test"],
