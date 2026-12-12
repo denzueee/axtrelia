@@ -19,6 +19,8 @@ const env = {
   SECRET_KEY_FILE: join(state, "secrets.key"),
   // The connection test reaches a stub on this machine's private address.
   ALLOW_PRIVATE_EGRESS: "true",
+  // Telegram is a stand-in the browser test starts on this address.
+  TELEGRAM_API_ADDR: "127.0.0.1:20090",
 };
 
 const cargo = ["run", "--quiet", "-p", "control-api", "--"];

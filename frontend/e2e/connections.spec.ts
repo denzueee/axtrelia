@@ -18,6 +18,9 @@ let targetUrl: string;
 /** What the target system was asked to do, to check what a run did. */
 const asked: { method?: string; url?: string; key?: string; body: string }[] = [];
 let device: SocketServer;
+/** What the Telegram stand-in was asked to send. */
+const chat: string[] = [];
+let telegram: Server;
 let deviceAddress: { host: string; port: number };
 
 /** A private address of this machine: the service refuses loopback targets. */
@@ -57,6 +60,21 @@ test.beforeAll(async () => {
   if (!address || typeof address === "string") throw new Error("the stub has no port");
   targetUrl = `http://${host}:${address.port}`;
 
+  // Telegram, where the service was told to look for it (see api.mjs).
+  telegram = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => (body += chunk));
+    request.on("end", () => {
+      const answer = request.url?.endsWith("/sendMessage")
+        ? (chat.push((JSON.parse(body) as { text: string }).text), { message_id: 77 })
+        : {};
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ ok: true, result: answer }));
+    });
+  });
+  await new Promise<void>((resolve) => telegram.listen(20090, "127.0.0.1", resolve));
+
   // A Modbus device that holds the value 42 in every holding register, and refuses nothing
   // it does not understand: the service only reads, so only function 3 arrives.
   device = createSocketServer((socket) => {
@@ -83,6 +101,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await new Promise((resolve) => target.close(resolve));
   await new Promise((resolve) => device.close(resolve));
+  await new Promise((resolve) => telegram.close(resolve));
 });
 
 let screens = 0;
@@ -225,6 +244,66 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     await accessible(page);
   });
 
+  await test.step("a channel is added, kept apart from the connections, and never shows its secret", async () => {
+    // Discord has no stand-in here (its address is fixed), so nothing is sent through it from a
+    // browser test; Telegram is tried below against a stand-in.
+    const webhook = `https://discord.com/api/webhooks/123456789012345678/${"x".repeat(40)}`;
+    await page.getByRole("link", { name: "Notifications" }).click();
+    await expect(page.getByText("No channels in Staging yet")).toBeVisible();
+    await expect(page.getByText("Nothing has been sent in Staging yet.")).toBeVisible();
+    await accessible(page);
+
+    await page.getByRole("link", { name: "Add a channel" }).click();
+    await expect(page.getByRole("radio", { name: /Telegram/ })).toBeVisible();
+    await expect(page.getByRole("radio", { name: /REST API/ })).toHaveCount(0);
+    await expect(page.getByLabel("Allow writes")).toHaveCount(0);
+    await page.getByRole("radio", { name: /Discord/ }).check();
+    await page.getByLabel("Name (required)").fill("Alerts");
+    await page.getByLabel("Channel webhook URL").fill("https://example.com/nope");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Not in the expected form.")).toBeVisible();
+    await accessible(page);
+    await page.getByLabel("Channel webhook URL").fill(webhook);
+    await page.getByRole("button", { name: "Save" }).click();
+
+    const card = page.getByRole("listitem", { name: "Alerts" });
+    await expect(card).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("x".repeat(40));
+    await accessible(page);
+
+    // It is a channel, so the list of connections does not show it.
+    await page.getByRole("link", { name: "Connections" }).click();
+    await expect(page.getByRole("listitem", { name: "Alerts" })).toHaveCount(0);
+
+    // The stored webhook is kept when only the name changes.
+    await page.getByRole("link", { name: "Notifications" }).click();
+    await card.getByRole("link", { name: "Edit" }).click();
+    await page.getByLabel("Name (required)").fill("On call");
+    await page.getByRole("button", { name: "Save" }).click();
+    const renamed = page.getByRole("listitem", { name: "On call" });
+    await expect(renamed).toBeVisible();
+    await renamed.getByRole("button", { name: "Delete" }).click();
+    await renamed.getByRole("button", { name: "Delete it" }).click();
+    await expect(page.getByText("No channels in Staging yet")).toBeVisible();
+
+    // Telegram is another form, and a test message reaches its stand-in.
+    await page.getByRole("link", { name: "Add a channel" }).click();
+    await page.getByRole("radio", { name: /Telegram/ }).check();
+    await page.getByLabel("Name (required)").fill("Ops chat");
+    await page.getByLabel(/^Chat/).fill("-100");
+    await page.getByLabel(/^Bot token/).fill("123456789:AAH-test_token_value_0123456789abcdef");
+    await page.getByRole("button", { name: "Save" }).click();
+    const ops = page.getByRole("listitem", { name: "Ops chat" });
+    await ops.getByRole("button", { name: "Send a test message" }).click();
+    await expect(ops.getByText("The provider took the message.")).toBeVisible();
+    expect(chat).toHaveLength(1);
+    expect(chat[0]).toMatch(/^Test message from AXTRELIA/);
+    await expect(page.getByRole("table", { name: /Messages sent in Staging/ })).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("AAH-test_token");
+    await accessible(page);
+    await page.getByRole("link", { name: "Connections" }).click();
+  });
+
   await test.step("a workflow reads the device and tells the system, and the run shows every step", async () => {
     // Writes are off until someone turns them on for the connection.
     await page.getByRole("link", { name: "Connections" }).click();
@@ -266,6 +345,12 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
             path: "/tickets",
             body: { temperature: { $ref: "/read/value" } },
           },
+          next: "notify",
+        },
+        notify: {
+          type: "notify",
+          channel: "Ops chat",
+          text: "Outlet is at {{/read/value}} {{/read/unit}}, above {{/input/limit}}.",
         },
       },
     };
@@ -291,7 +376,7 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     await card.getByRole("button", { name: "Start run" }).click();
 
     const steps = page.getByRole("region", { name: "Steps" });
-    await expect(steps.getByText("Succeeded")).toHaveCount(3);
+    await expect(steps.getByText("Succeeded")).toHaveCount(4);
     await steps.getByText("Output of read").click();
     await expect(steps.getByText('"value": 42')).toBeVisible();
     await accessible(page);
@@ -301,6 +386,16 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     expect(asked[0]?.url).toBe("/tickets");
     expect(JSON.parse(asked[0]?.body ?? "{}")).toEqual({ temperature: 42 });
     expect(asked[0]?.key).toMatch(/^exe_[0-9a-z]+:tell$/);
+    // And the chat was told, with the values of the run filled in.
+    expect(chat).toHaveLength(2);
+    expect(chat[1]).toBe("Outlet is at 42.0 \u00b0C, above 20.");
+
+    // The record of messages names the run that sent it.
+    await page.getByRole("link", { name: "Notifications" }).click();
+    const sentRow = page.getByRole("row", { name: /Outlet is at 42\.0/ });
+    await expect(sentRow.getByText("Sent")).toBeVisible();
+    await sentRow.getByRole("link", { name: "A run, step notify" }).click();
+    await expect(page.getByRole("region", { name: "Steps" }).getByText("Succeeded")).toHaveCount(4);
 
     await page.getByRole("link", { name: "Runs", exact: true }).click();
     const row = page.getByRole("row", { name: /Too hot/ });
@@ -360,46 +455,11 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     await page.getByRole("link", { name: "Connections" }).click();
   });
 
-  await test.step("a channel is added, kept apart from the connections, and never shows its secret", async () => {
-    // The message itself is covered by the API tests against stand-ins of Discord and Telegram:
-    // a browser test must not send anything to a real service.
-    const webhook = `https://discord.com/api/webhooks/123456789012345678/${"x".repeat(40)}`;
+  await test.step("delete the channel", async () => {
     await page.getByRole("link", { name: "Notifications" }).click();
-    await expect(page.getByText("No channels in Staging yet")).toBeVisible();
-    await expect(page.getByText("Nothing has been sent in Staging yet.")).toBeVisible();
-    await accessible(page);
-
-    await page.getByRole("link", { name: "Add a channel" }).click();
-    await expect(page.getByRole("radio", { name: /Telegram/ })).toBeVisible();
-    await expect(page.getByRole("radio", { name: /REST API/ })).toHaveCount(0);
-    await expect(page.getByLabel("Allow writes")).toHaveCount(0);
-    await page.getByRole("radio", { name: /Discord/ }).check();
-    await page.getByLabel("Name (required)").fill("Alerts");
-    await page.getByLabel("Channel webhook URL").fill("https://example.com/nope");
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText("Not in the expected form.")).toBeVisible();
-    await accessible(page);
-    await page.getByLabel("Channel webhook URL").fill(webhook);
-    await page.getByRole("button", { name: "Save" }).click();
-
-    const card = page.getByRole("listitem", { name: "Alerts" });
-    await expect(card).toBeVisible();
-    await expect(page.locator("body")).not.toContainText("x".repeat(40));
-    await accessible(page);
-
-    // It is a channel, so the list of connections does not show it.
-    await page.getByRole("link", { name: "Connections" }).click();
-    await expect(page.getByRole("listitem", { name: "Alerts" })).toHaveCount(0);
-
-    // The stored webhook is kept when only the name changes.
-    await page.getByRole("link", { name: "Notifications" }).click();
-    await card.getByRole("link", { name: "Edit" }).click();
-    await page.getByLabel("Name (required)").fill("On call");
-    await page.getByRole("button", { name: "Save" }).click();
-    const renamed = page.getByRole("listitem", { name: "On call" });
-    await expect(renamed).toBeVisible();
-    await renamed.getByRole("button", { name: "Delete" }).click();
-    await renamed.getByRole("button", { name: "Delete it" }).click();
+    const ops = page.getByRole("listitem", { name: "Ops chat" });
+    await ops.getByRole("button", { name: "Delete" }).click();
+    await ops.getByRole("button", { name: "Delete it" }).click();
     await expect(page.getByText("No channels in Staging yet")).toBeVisible();
     await page.getByRole("link", { name: "Connections" }).click();
   });
