@@ -17,7 +17,7 @@ Universal system integration and orchestration platform: connect industrial devi
 | Path | Content |
 |---|---|
 | `docs/` | Design documents: requirements, architecture, decisions, contracts. Start at [docs/README.md](docs/README.md) |
-| `backend/` | Rust workspace: `shared-kernel`, `authz`, `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
+| `backend/` | Rust workspace: `shared-kernel`, `auth` (OIDC token verification), `authz`, `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
 | `compose.yaml`, `infra/` | Local PostgreSQL and its role setup for development |
 
 ## Development
@@ -36,11 +36,23 @@ Run the service locally:
 docker compose up -d postgres
 export MIGRATION_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:20052/axtrelia   # owner role, migrations only
 export DATABASE_URL=postgres://axtrelia_user:axtrelia_dev@127.0.0.1:20052/axtrelia    # restricted role the service uses
+export AUTH_ISSUER=https://idp.example.com/realms/dev   # expected `iss` of access tokens
+export AUTH_AUDIENCE=axtrelia-api                       # expected `aud` of access tokens
+export AUTH_JWKS_FILE=./jwks.json                       # your provider's public signing keys
 cargo run -p control-api -- migrate
 cargo run -p control-api
 ```
 
 The service refuses to start if `DATABASE_URL` points at a superuser or a role that bypasses row-level security, because that would silently disable tenant isolation. Health endpoints: `/healthz` (liveness) and `/readyz` (database reachable, bounded by a 2 second timeout).
+
+### Authentication
+
+Users sign in with an OpenID Connect provider; AXTRELIA stores no passwords. The API accepts `Authorization: Bearer <access token>` and verifies the signature (RS256, ES256 or EdDSA), the key id, issuer, audience and expiry. Download the provider's JWKS document (its `jwks_uri`) into `AUTH_JWKS_FILE`. Keys are read once at startup, so restart the service after the provider rotates them; automatic refresh is not built yet.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/me` | The caller and its organization memberships. The user record is created on first sign-in |
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for branching, commit and review rules.
 
 ## License
