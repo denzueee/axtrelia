@@ -75,7 +75,20 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next: Option<String>,
     },
+    /// Sends a message through a notification channel, which is a connection of a messaging
+    /// provider, by name. In `text`, `{{/read/value}}` is replaced by what the pointer points
+    /// at. The message is plain text.
+    Notify {
+        channel: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next: Option<String>,
+    },
 }
+
+/// The most characters a message may have. Each provider has its own limit, this is the lowest.
+pub const MAX_TEXT: usize = 2000;
+const MAX_CHANNEL: usize = 100;
 
 /// One reason a definition is refused, with where in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,9 +102,10 @@ impl Node {
     /// Where the run goes after this node, given what it decided.
     pub fn targets(&self) -> Vec<&str> {
         match self {
-            Node::ReadPoint { next, .. } | Node::Map { next, .. } | Node::Call { next, .. } => {
-                next.iter().map(String::as_str).collect()
-            }
+            Node::ReadPoint { next, .. }
+            | Node::Map { next, .. }
+            | Node::Call { next, .. }
+            | Node::Notify { next, .. } => next.iter().map(String::as_str).collect(),
             Node::Condition {
                 then, otherwise, ..
             } => then
@@ -105,7 +119,7 @@ impl Node {
     /// The templates this node reads from the context.
     fn templates(&self) -> Vec<(&'static str, &Value)> {
         match self {
-            Node::ReadPoint { .. } => vec![],
+            Node::ReadPoint { .. } | Node::Notify { .. } => vec![],
             Node::Condition { left, right, .. } => vec![("left", left), ("right", right)],
             Node::Map { output, .. } => vec![("output", output)],
             Node::Call { input, .. } => vec![("input", input)],
@@ -159,8 +173,19 @@ impl Definition {
                     link("then", then);
                     link("else", otherwise);
                 }
-                Node::ReadPoint { next, .. } | Node::Map { next, .. } | Node::Call { next, .. } => {
-                    link("next", next)
+                Node::ReadPoint { next, .. }
+                | Node::Map { next, .. }
+                | Node::Call { next, .. }
+                | Node::Notify { next, .. } => link("next", next),
+            }
+            if let Node::Notify { channel, text, .. } = node {
+                if channel.trim().is_empty() || channel.chars().count() > MAX_CHANNEL {
+                    add(format!("/nodes/{id}/channel"), "must_name_a_channel");
+                }
+                if text.trim().is_empty() || text.chars().count() > MAX_TEXT {
+                    add(format!("/nodes/{id}/text"), "must_be_1_to_2000_characters");
+                } else if text_parts(text).is_err() {
+                    add(format!("/nodes/{id}/text"), "bad_text_template");
                 }
             }
             if let Node::Call { input, .. } = node {
@@ -192,6 +217,23 @@ impl Definition {
             return found.into_inner();
         };
         for (id, node) in &self.nodes {
+            if let Node::Notify { text, .. } = node
+                && let Ok(parts) = text_parts(text)
+            {
+                for pointer in parts.iter().filter_map(Part::pointer) {
+                    let source = pointer.split('/').nth(1).unwrap_or_default();
+                    let known = source == INPUT
+                        || before
+                            .get(id.as_str())
+                            .is_some_and(|set| set.contains(source));
+                    if !known {
+                        add(
+                            format!("/nodes/{id}/text"),
+                            "refers_to_a_node_that_has_not_run",
+                        );
+                    }
+                }
+            }
             for (field, template) in node.templates() {
                 let at = format!("/nodes/{id}/{field}");
                 check_template(template, &at, 0, &mut |at, issue| add(at, issue));
@@ -326,6 +368,74 @@ fn references(value: &Value) -> Vec<&str> {
         Value::Array(items) => items.iter().flat_map(references).collect(),
         _ => vec![],
     }
+}
+
+/// A piece of a message text: words, or a pointer to be replaced by a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    Literal(String),
+    Pointer(String),
+}
+
+impl Part {
+    fn pointer(&self) -> Option<&str> {
+        match self {
+            Part::Pointer(pointer) => Some(pointer),
+            Part::Literal(_) => None,
+        }
+    }
+}
+
+/// Splits `Supply {{/read/value}} degC` into its parts. A `{{` must close, hold a pointer
+/// such as `/node/field`, and hold nothing else: there is no logic in a text, only values.
+pub fn text_parts(text: &str) -> Result<Vec<Part>, &'static str> {
+    let mut parts = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find("{{") {
+        if open > 0 {
+            parts.push(Part::Literal(rest[..open].to_string()));
+        }
+        let after = &rest[open + 2..];
+        let close = after.find("}}").ok_or("bad_text_template")?;
+        let pointer = after[..close].trim();
+        if !pointer.starts_with('/') || pointer.len() < 2 || pointer.contains(['{', '}']) {
+            return Err("bad_text_template");
+        }
+        parts.push(Part::Pointer(pointer.to_string()));
+        rest = &after[close + 2..];
+    }
+    if rest.contains("}}") {
+        return Err("bad_text_template");
+    }
+    if !rest.is_empty() {
+        parts.push(Part::Literal(rest.to_string()));
+    }
+    Ok(parts)
+}
+
+/// How a value reads in a message.
+fn shown(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Null => "—".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Fills a text in from the context.
+pub fn render(text: &str, context: &Map<String, Value>) -> Result<String, Unresolved> {
+    let parts = text_parts(text).map_err(|_| Unresolved(text.chars().take(40).collect()))?;
+    let mut out = String::new();
+    for part in parts {
+        match part {
+            Part::Literal(words) => out.push_str(&words),
+            Part::Pointer(pointer) => {
+                let value = resolve(&serde_json::json!({ "$ref": pointer }), context)?;
+                out.push_str(&shown(&value));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// A reference that points at nothing in the context.

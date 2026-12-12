@@ -141,6 +141,8 @@ struct World {
     release: Notify,
     reading: Mutex<f64>,
     huge: Mutex<bool>,
+    /// Every message: channel, text and key.
+    messages: Mutex<Vec<(String, String, String)>>,
 }
 
 #[derive(Clone)]
@@ -191,6 +193,14 @@ impl Runner for Fake {
                     .unwrap()
                     .insert(job.idempotency_key.to_string());
                 Ok(json!({ "ticket": 7, "echo": input["body"] }))
+            }
+            Io::Notify { channel, text } => {
+                world.messages.lock().unwrap().push((
+                    channel.to_string(),
+                    text.to_string(),
+                    job.idempotency_key.to_string(),
+                ));
+                Ok(json!({ "message_id": "m-1" }))
             }
         }
     }
@@ -488,6 +498,73 @@ async fn a_step_that_failed_for_good_is_not_done_again_after_a_crash() {
         .await
         .unwrap();
     assert_eq!(run.failure.unwrap().class, "authentication");
+}
+
+#[tokio::test]
+async fn a_message_is_filled_in_from_the_run_and_sent_once_with_a_stable_key() {
+    let db = TestDb::start().await;
+    let org = Org::new(&db, "ada").await;
+    let w = world(24.5);
+    let engine = engine(&db, &w);
+    let workflow = org
+        .workflow(
+            &db,
+            "tell",
+            &serde_json::from_value(json!({
+                "start": "read",
+                "nodes": {
+                    "read": { "type": "read_point", "asset": "Chiller", "data_point": "Supply", "next": "tell" },
+                    "tell": {
+                        "type": "notify", "channel": "Ops",
+                        "text": "Supply {{/read/value}} {{ /read/unit }} (limit {{/input/limit}}, {{/read/nothing}})"
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .await;
+    let (id, _) = start(&db, &engine, &org, workflow, None).await;
+
+    // The path that does not exist fails the run, naming the node, before anything is sent.
+    assert_eq!(
+        engine.run(org.tenant, id).await.unwrap(),
+        Some(Status::Failed)
+    );
+    assert!(w.messages.lock().unwrap().is_empty());
+    assert_eq!(steps(&db, &org, id).await["tell"], (Status::Failed, 1));
+
+    let ok = org
+        .workflow(
+            &db,
+            "tell-ok",
+            &serde_json::from_value(json!({
+                "start": "read",
+                "nodes": {
+                    "read": { "type": "read_point", "asset": "Chiller", "data_point": "Supply", "next": "tell" },
+                    "tell": {
+                        "type": "notify", "channel": "Ops",
+                        "text": "Supply {{/read/value}} {{ /read/unit }} (limit {{/input/limit}})"
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .await;
+    let (id, _) = start(&db, &engine, &org, ok, None).await;
+    assert_eq!(
+        engine.run(org.tenant, id).await.unwrap(),
+        Some(Status::Succeeded)
+    );
+
+    let key = format!("{}:tell", id.public());
+    assert_eq!(
+        *w.messages.lock().unwrap(),
+        [(
+            "Ops".to_string(),
+            "Supply 24.5 degC (limit 80)".to_string(),
+            key
+        )]
+    );
 }
 
 #[tokio::test]
