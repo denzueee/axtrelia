@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+Milestone M1: tenancy and access control.
+
 ### Added
 - A development Keycloak (`docker compose --profile idp up -d`) and an end-to-end test proving that its access tokens sign in while ID, refresh and wrong-audience tokens are refused. Keycloak is the reference identity provider; no code is specific to it.
 - Endpoints to list, add, suspend and reactivate members and to grant and revoke roles. Nobody can hand out or take away access they do not hold, or change their own.
@@ -32,5 +36,6 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - CI: format, clippy, tests (unit, integration on PostgreSQL in Docker, end-to-end) and a `cargo-deny` supply-chain check.
 - Local development database and role setup (`compose.yaml`, `infra/`).
 
-[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/denzueee/axtrelia/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/denzueee/axtrelia/releases/tag/v0.1.0
