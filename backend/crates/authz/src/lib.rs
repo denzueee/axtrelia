@@ -134,6 +134,40 @@ pub fn may_grant(
     })
 }
 
+/// Permissions that govern the organization itself. Taking them away from someone needs the
+/// same permissions.
+const GOVERNANCE: [Permission; 2] = [
+    permissions::ORGANIZATION_MANAGE,
+    permissions::SECURITY_POLICY_MANAGE,
+];
+
+/// Whether `grantor` may take `role` away, or switch off a member holding it. Removing access
+/// is deliberately easier than giving it, so an admin can offboard anyone who does not govern
+/// the organization: only the role's [`GOVERNANCE`] permissions must be covered. The owner
+/// role is the exception and needs everything it holds, which keeps owners out of reach of
+/// anyone who is not their equal.
+pub fn may_remove(
+    grantor: &[Entitlement],
+    role: &roles::Role,
+    resource: &ResourcePath,
+    expires_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> bool {
+    if role.name == "organization_owner" {
+        return may_grant(grantor, role, resource, expires_at, now);
+    }
+    let governing = roles::Role {
+        name: role.name,
+        permissions: role
+            .permissions
+            .iter()
+            .filter(|(p, _)| GOVERNANCE.contains(p))
+            .copied()
+            .collect(),
+    };
+    may_grant(grantor, &governing, resource, expires_at, now)
+}
+
 /// Decides one request. The most informative denial is returned when nothing allows it.
 pub fn decide(entitlements: &[Entitlement], request: &Request<'_>) -> Decision {
     let mut best_denial = DenyReason::NoGrant;
@@ -235,6 +269,34 @@ mod tests {
             None,
             now
         ));
+    }
+
+    #[test]
+    fn an_admin_can_offboard_anyone_who_does_not_govern_the_organization() {
+        let org = Uuid::now_v7();
+        let now = OffsetDateTime::now_utc();
+        let at_org = ResourcePath::organization(org);
+        let held = |name: &str| {
+            roles::find(name)
+                .unwrap()
+                .expand(org, GrantScope::Organization(org), None)
+        };
+        let admin = held("organization_admin");
+        let owner = held("organization_owner");
+        for role in roles::default_roles() {
+            let governs = ["organization_owner", "security_administrator"].contains(&role.name);
+            assert_eq!(
+                may_remove(&admin, &role, &at_org, None, now),
+                !governs,
+                "{}",
+                role.name
+            );
+            assert!(
+                may_remove(&owner, &role, &at_org, None, now),
+                "{}",
+                role.name
+            );
+        }
     }
 
     #[test]
