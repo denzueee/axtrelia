@@ -19,7 +19,7 @@ Universal system integration and orchestration platform: connect industrial devi
 | `docs/` | Design documents: requirements, architecture, decisions, contracts. Start at [docs/README.md](docs/README.md) |
 | `backend/` | Rust workspace: `shared-kernel`, `auth` (OIDC token verification), `authz`, `connector-sdk` (plugin contract and conformance suite), `net-guard` (outbound address policy and HTTP client), `connectors/rest`, `connectors/modbus-tcp` (read-only), `connectors/telegram` and `connectors/discord` (notification providers), `modbus-sim` (a Modbus device in memory for tests and the demonstration), `secrets` (envelope encryption), `connections` (configured connections and their credentials), `devices` (assets and data points), `workflows` (definitions, the canonical event, and durable runs), `notifications` (the record of messages sent), `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
 | `compose.yaml`, `infra/` | Local PostgreSQL and its role setup for development |
-| `frontend/` | The web app (React, TypeScript): sign-in, onboarding, connections, devices, workflows, runs, deployments and notifications so far |
+| `frontend/` | The web app (React, TypeScript): sign-in, onboarding, connections, devices, workflows, runs, deployments, notifications and a workflow designer so far |
 | `design/` | Design tokens and the mockup of the web app; see [docs/11-ui-screens.md](docs/11-ui-screens.md) |
 
 ## Development
