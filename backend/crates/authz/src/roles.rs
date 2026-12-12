@@ -76,6 +76,8 @@ fn project_admin_permissions() -> Vec<(Permission, Option<Restriction>)> {
         API_CONSUMER_MANAGE,
         NOTIFICATION_MANAGE,
         NOTIFICATION_TEST,
+        RUNTIME_VIEW,
+        RUNTIME_MANAGE,
     ])
 }
 
@@ -118,6 +120,8 @@ pub fn default_roles() -> Vec<Role> {
         API_CONSUMER_MANAGE,
         NOTIFICATION_MANAGE,
         NOTIFICATION_TEST,
+        RUNTIME_VIEW,
+        RUNTIME_MANAGE,
         AUDIT_VIEW,
     ]);
 
@@ -145,6 +149,8 @@ pub fn default_roles() -> Vec<Role> {
         (DEVICE_COMMAND_READ, FULL),
         (NOTIFICATION_MANAGE, S),
         (NOTIFICATION_TEST, S),
+        (RUNTIME_VIEW, FULL),
+        (RUNTIME_MANAGE, S),
     ];
 
     let operator = vec![
@@ -158,6 +164,7 @@ pub fn default_roles() -> Vec<Role> {
         (DEVICE_VIEW, FULL),
         (DEVICE_COMMAND_READ, FULL),
         (NOTIFICATION_TEST, S),
+        (RUNTIME_VIEW, FULL),
     ];
 
     vec![
@@ -188,6 +195,7 @@ pub fn default_roles() -> Vec<Role> {
                 DEVICE_VIEW,
                 WORKFLOW_VIEW,
                 NOTIFICATION_VIEW,
+                RUNTIME_VIEW,
                 AUDIT_VIEW,
             ]),
         ),
@@ -200,6 +208,7 @@ pub fn default_roles() -> Vec<Role> {
                 DEVICE_COMMAND_READ,
                 WORKFLOW_VIEW,
                 NOTIFICATION_VIEW,
+                RUNTIME_VIEW,
             ]),
         ),
         role(
@@ -210,6 +219,7 @@ pub fn default_roles() -> Vec<Role> {
                 DEVICE_VIEW,
                 WORKFLOW_VIEW,
                 NOTIFICATION_VIEW,
+                RUNTIME_VIEW,
             ]),
         ),
     ]

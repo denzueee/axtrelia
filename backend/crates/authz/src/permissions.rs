@@ -55,6 +55,8 @@ catalogue! {
     NOTIFICATION_VIEW = "notification.view",
     NOTIFICATION_MANAGE = "notification.manage",
     NOTIFICATION_TEST = "notification.test",
+    RUNTIME_VIEW = "runtime.view",
+    RUNTIME_MANAGE = "runtime.manage",
     AUDIT_VIEW = "audit.view",
     SECURITY_POLICY_MANAGE = "security.policy.manage",
 }
