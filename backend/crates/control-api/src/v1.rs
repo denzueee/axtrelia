@@ -2,18 +2,23 @@
 
 use axum::Router;
 use axum::extract::State;
+use axum::middleware::from_fn_with_state;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use serde_json::json;
 use shared_infra::db::{RlsContext, begin};
 use tenancy::memberships::{self, MembershipStatus};
 
-use crate::caller::Caller;
+use crate::caller::{Caller, require_caller};
 use crate::error::{ApiError, ok};
 use crate::http::AppState;
 
-pub fn routes() -> Router<AppState> {
-    Router::new().route("/me", get(me))
+/// Every route here requires a valid token: the layer is applied to the router, not left to
+/// each handler. `route_layer` keeps unknown paths a plain 404.
+pub fn routes(state: AppState) -> Router<AppState> {
+    Router::new()
+        .route("/me", get(me))
+        .route_layer(from_fn_with_state(state, require_caller))
 }
 
 /// The caller and the organizations it belongs to. This is how a client learns which

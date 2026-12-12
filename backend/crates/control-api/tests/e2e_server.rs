@@ -110,7 +110,7 @@ async fn me_lists_only_the_callers_own_memberships() {
     let mut ids = Vec::new();
     for subject in ["sub-ada", "sub-bob"] {
         let mut tx = begin(&db.app, &RlsContext::subject(subject)).await.unwrap();
-        let user = users::find_or_create(&mut tx, subject, subject)
+        let user = users::find_or_create(&mut tx, subject, Some(subject))
             .await
             .unwrap();
         tx.commit().await.unwrap();

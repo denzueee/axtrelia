@@ -41,7 +41,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .nest("/api/v1", crate::v1::routes())
+        .nest("/api/v1", crate::v1::routes(state.clone()))
         .fallback(not_found)
         .layer(middleware::from_fn(request_id))
         .with_state(state)
