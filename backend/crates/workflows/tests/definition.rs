@@ -291,3 +291,92 @@ fn a_reading_becomes_a_canonical_event() {
     assert_eq!(none.decoded.quality, Quality::Bad);
     assert_ne!(event.id, none.id);
 }
+
+fn notifying(text: &str) -> Value {
+    json!({
+        "start": "read",
+        "nodes": {
+            "read": { "type": "read_point", "asset": "Chiller", "data_point": "Supply", "next": "tell" },
+            "tell": { "type": "notify", "channel": "Ops", "text": text }
+        }
+    })
+}
+
+#[test]
+fn a_message_may_use_the_input_and_what_ran_before_it() {
+    assert!(issues(notifying("Supply {{/read/value}} {{ /input/site }} ok")).is_empty());
+    assert!(issues(notifying("no values at all")).is_empty());
+}
+
+#[test]
+fn a_message_that_cannot_be_filled_in_is_refused_where_it_is_written() {
+    for text in [
+        "{{/read/value",
+        "{{ }}",
+        "{{value}}",
+        "{{/}}",
+        "}} stray",
+        "{{/a/{{/b}}}}",
+        "",
+    ] {
+        assert_eq!(
+            issues(notifying(text)),
+            [(
+                "/nodes/tell/text".to_string(),
+                if text.is_empty() {
+                    "must_be_1_to_2000_characters"
+                } else {
+                    "bad_text_template"
+                }
+            )],
+            "{text:?}"
+        );
+    }
+    assert_eq!(
+        issues(notifying(&"a".repeat(2001))),
+        [(
+            "/nodes/tell/text".to_string(),
+            "must_be_1_to_2000_characters"
+        )]
+    );
+    assert_eq!(
+        issues(notifying("{{/later/value}}")),
+        [(
+            "/nodes/tell/text".to_string(),
+            "refers_to_a_node_that_has_not_run"
+        )]
+    );
+}
+
+#[test]
+fn a_message_needs_a_channel() {
+    let mut d = notifying("hi");
+    d["nodes"]["tell"]["channel"] = json!("  ");
+    assert_eq!(
+        issues(d),
+        [("/nodes/tell/channel".to_string(), "must_name_a_channel")]
+    );
+}
+
+#[test]
+fn a_text_is_filled_in_with_values_as_they_read() {
+    use workflows::definition::{render, text_parts};
+    let mut context = Map::new();
+    context.insert(
+        "input".into(),
+        json!({ "site": "North", "n": 3, "on": true, "none": null, "list": [1, "a"] }),
+    );
+    assert_eq!(
+        render(
+            "{{/input/site}}: {{/input/n}} {{/input/on}} {{/input/none}} {{/input/list}}",
+            &context
+        )
+        .unwrap(),
+        "North: 3 true — [1,\"a\"]"
+    );
+    // A value that looks like a template is not filled in again.
+    context.insert("input".into(), json!({ "x": "{{/input/x}}" }));
+    assert_eq!(render("{{/input/x}}", &context).unwrap(), "{{/input/x}}");
+    assert!(render("{{/input/missing}}", &context).is_err());
+    assert_eq!(text_parts("a{{/b}}c").unwrap().len(), 3);
+}

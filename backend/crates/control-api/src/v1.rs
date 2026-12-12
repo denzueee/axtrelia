@@ -4,13 +4,15 @@
 pub(crate) mod connections;
 mod devices;
 mod members;
+mod notifications;
 mod workflows;
 
 use authz::EnvironmentKind;
 use authz::permissions::{
     CONNECTION_CREATE, CONNECTION_DELETE, CONNECTION_TEST, CONNECTION_UPDATE, CONNECTION_VIEW,
-    DEVICE_COMMAND_READ, DEVICE_MANAGE, DEVICE_VIEW, INTEGRATION_DESIGN, ORGANIZATION_MANAGE,
-    PROJECT_CREATE, PROJECT_MANAGE, WORKFLOW_EXECUTE, WORKFLOW_VIEW, WORKSPACE_CREATE,
+    DEVICE_COMMAND_READ, DEVICE_MANAGE, DEVICE_VIEW, INTEGRATION_DESIGN, NOTIFICATION_TEST,
+    NOTIFICATION_VIEW, ORGANIZATION_MANAGE, PROJECT_CREATE, PROJECT_MANAGE, WORKFLOW_EXECUTE,
+    WORKFLOW_VIEW, WORKSPACE_CREATE,
 };
 use axum::Router;
 use axum::extract::State;
@@ -57,6 +59,9 @@ const WORKFLOWS: &str = "/organizations/{org}/projects/{project}/workflows";
 const WORKFLOW: &str = "/organizations/{org}/projects/{project}/workflows/{workflow}";
 const RUN: &str =
     "/organizations/{org}/projects/{project}/environments/{env}/workflows/{workflow}/run";
+const DELIVERIES: &str = "/organizations/{org}/projects/{project}/environments/{env}/deliveries";
+const NOTIFICATION_TEST_PATH: &str =
+    "/organizations/{org}/projects/{project}/environments/{env}/notifications/test";
 const EXECUTIONS: &str = "/organizations/{org}/projects/{project}/environments/{env}/executions";
 const EXECUTION: &str =
     "/organizations/{org}/projects/{project}/environments/{env}/executions/{execution}";
@@ -165,6 +170,18 @@ pub fn api(state: AppState) -> ApiRouter {
             EXECUTION,
             Requires(WORKFLOW_VIEW),
             workflows::get_execution,
+        )
+        .endpoint(
+            Get,
+            DELIVERIES,
+            Requires(NOTIFICATION_VIEW),
+            notifications::list,
+        )
+        .endpoint(
+            Post,
+            NOTIFICATION_TEST_PATH,
+            Requires(NOTIFICATION_TEST),
+            notifications::test,
         )
         // Deletions come last: the generated tests call the routes in this order.
         .endpoint(

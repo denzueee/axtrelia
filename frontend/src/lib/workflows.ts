@@ -11,7 +11,8 @@ export type Node =
   | { type: "read_point"; asset: string; data_point: string; next?: string }
   | { type: "condition"; left: unknown; op: string; right: unknown; then?: string; else?: string }
   | { type: "map"; output: unknown; next?: string }
-  | { type: "call"; connection: string; operation: string; input: unknown; next?: string };
+  | { type: "call"; connection: string; operation: string; input: unknown; next?: string }
+  | { type: "notify"; channel: string; text: string; next?: string };
 
 export interface Definition {
   start: string;
@@ -106,6 +107,7 @@ const KINDS: Record<Node["type"], string> = {
   condition: "Decide",
   map: "Shape",
   call: "Call",
+  notify: "Notify",
 };
 
 function summary(node: Node): string {
@@ -118,6 +120,8 @@ function summary(node: Node): string {
       return "Builds a new value";
     case "call":
       return `${node.connection} · ${node.operation}`;
+    case "notify":
+      return `${node.channel} · ${node.text}`;
   }
 }
 

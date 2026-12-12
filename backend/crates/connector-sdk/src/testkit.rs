@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 use shared_kernel::{OrganizationId, TenantContext};
 use tokio::time::Instant;
 
-use crate::connector::{ConnectCtx, Connector, Health, OpCtx, Secrets};
+use crate::connector::{ConnectCtx, Connector, Health, OpCtx, Secrets, WriteAccess};
 use crate::error::ErrorClass;
 use crate::host;
-use crate::manifest::{Egress, OperationKind};
+use crate::manifest::{Category, Egress, OperationKind};
 
 /// Settings that work against the plugin's stand-in target.
 #[derive(Debug, Clone)]
@@ -20,6 +20,9 @@ pub struct Fixture {
     pub egress: Egress,
     /// An input that succeeds, for every read operation of the manifest.
     pub operations: Vec<(&'static str, Value)>,
+    /// The same for every write operation of a connector that is not for devices. These run on
+    /// a connection opened for writes, against the stand-in.
+    pub writes: Vec<(&'static str, Value)>,
 }
 
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -31,9 +34,15 @@ pub async fn check(connector: &dyn Connector, fixture: &Fixture) -> Result<(), V
     let tenant = TenantContext::from_authenticated(OrganizationId::new());
     let ctx = || OpCtx::new(tenant, Instant::now() + PATIENCE);
 
+    let industrial = manifest.spec().category == Category::Industrial;
     for op in &manifest.spec().operations {
-        if op.kind == OperationKind::Read && !fixture.operations.iter().any(|(id, _)| *id == op.id)
-        {
+        let exercised = |list: &[(&'static str, Value)]| list.iter().any(|(id, _)| *id == op.id);
+        let missing = match op.kind {
+            OperationKind::Read => !exercised(&fixture.operations),
+            // Writes to devices are refused by the host, so there is nothing to exercise.
+            OperationKind::Write => !industrial && !exercised(&fixture.writes),
+        };
+        if missing {
             failures.push(format!("the fixture does not exercise {}", op.id));
         }
     }
@@ -77,8 +86,20 @@ pub async fn check(connector: &dyn Connector, fixture: &Fixture) -> Result<(), V
         failures.push(format!("health reports {error}"));
     }
 
-    for (op, input) in &fixture.operations {
-        match host::execute(manifest, session.as_ref(), &ctx(), op, input.clone()).await {
+    let mut writing = ctx();
+    writing.writes = WriteAccess::Allowed;
+    let calls = fixture
+        .operations
+        .iter()
+        .map(|(op, input)| (op, input, ctx()))
+        .chain(
+            fixture
+                .writes
+                .iter()
+                .map(|(op, input)| (op, input, writing.clone())),
+        );
+    for (op, input, ctx) in calls {
+        match host::execute(manifest, session.as_ref(), &ctx, op, input.clone()).await {
             Ok(output) => {
                 for (name, secret) in fixture.secrets.iter() {
                     if is_marked_secret(connector, name) && repeats(&output, secret.expose()) {

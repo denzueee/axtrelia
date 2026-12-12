@@ -266,6 +266,11 @@ const ISSUES: Record<string, string> = {
   no_nodes: "Add at least one node.",
   must_be_an_object: "Must be a JSON object.",
   must_be_1_to_200_plain_characters: "Use 1 to 200 plain characters.",
+  not_a_notification_channel: "This is not a notification channel.",
+  must_be_1_to_500_characters: "Use 1 to 500 characters.",
+  must_name_a_channel: "Name the channel to send through.",
+  must_be_1_to_2000_characters: "Use 1 to 2000 characters.",
+  bad_text_template: "The text has a {{/reference}} that is not closed or not valid.",
 };
 
 export const issueText = (issue: string) => ISSUES[issue] ?? `Refused (${issue}).`;

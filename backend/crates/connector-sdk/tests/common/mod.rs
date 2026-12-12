@@ -112,6 +112,7 @@ pub fn fixture() -> Fixture {
         secrets: Secrets::new().with("token", "s3cr3t-value"),
         egress: Egress::Public,
         operations: vec![("echo", json!({ "text": "hello" }))],
+        writes: vec![("set", json!({}))],
     }
 }
 

@@ -8,5 +8,7 @@ pub fn connectors() -> Result<Vec<Arc<dyn Connector>>, ManifestError> {
     Ok(vec![
         Arc::new(connector_rest::RestConnector::new()?),
         Arc::new(connector_modbus_tcp::ModbusTcpConnector::new()?),
+        Arc::new(connector_telegram::TelegramConnector::new()?),
+        Arc::new(connector_discord::DiscordConnector::new()?),
     ])
 }

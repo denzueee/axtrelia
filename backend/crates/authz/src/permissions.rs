@@ -52,6 +52,7 @@ catalogue! {
     DEVICE_COMMAND_WRITE = "device.command.write",
     API_PUBLISH = "api.publish",
     API_CONSUMER_MANAGE = "api.consumer.manage",
+    NOTIFICATION_VIEW = "notification.view",
     NOTIFICATION_MANAGE = "notification.manage",
     NOTIFICATION_TEST = "notification.test",
     AUDIT_VIEW = "audit.view",

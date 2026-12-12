@@ -23,7 +23,11 @@ export function Connections() {
       api.get<Connection[]>(base),
       api.get<Manifest[]>(`/organizations/${organization.id}/connectors`),
     ]);
-    return { connections, manifests };
+    // Channels have their own screen, Notifications.
+    const systems = connections.filter(
+      (c) => manifests.find((m) => m.id === c.connector_id)?.category !== "messaging",
+    );
+    return { connections: systems, manifests };
   });
 
   return (

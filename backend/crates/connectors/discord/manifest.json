@@ -1,0 +1,63 @@
+{
+  "manifest_version": 1,
+  "id": "discord",
+  "name": "Discord",
+  "version": "0.1.0",
+  "category": "messaging",
+  "protocol": "https",
+  "runtime_compat": ">=0.1 <0.2",
+  "capabilities": ["write"],
+  "operations": [
+    {
+      "id": "send_message",
+      "kind": "write",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "idempotency_key": { "type": "string", "minLength": 1, "maxLength": 200 }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["message_id"],
+        "properties": { "message_id": { "type": "string" } }
+      }
+    }
+  ],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "username": {
+        "type": "string",
+        "title": "Name shown on messages",
+        "description": "Leave empty to use the name the webhook was created with.",
+        "maxLength": 80
+      }
+    }
+  },
+  "auth_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["webhook_url"],
+    "properties": {
+      "webhook_url": {
+        "type": "string",
+        "title": "Channel webhook URL",
+        "description": "Channel settings, Integrations, Webhooks, Copy Webhook URL. Anyone with it can post to the channel, so it is stored encrypted and never shown again.",
+        "pattern": "^https://(discord\\.com|discordapp\\.com|canary\\.discord\\.com|ptb\\.discord\\.com)/api(/v[0-9]+)?/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{20,100}$",
+        "x-secret": true
+      }
+    }
+  },
+  "ui_schema": {
+    "order": { "config": ["username"], "auth": ["webhook_url"] }
+  },
+  "required_permissions": ["notification.test"],
+  "network": { "egress": "public" },
+  "security": { "writes": "policy" },
+  "docs_url": "https://docs.discord.com/developers/resources/webhook"
+}

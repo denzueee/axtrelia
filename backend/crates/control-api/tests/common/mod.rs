@@ -32,6 +32,17 @@ pub fn loopback_connectors() -> Vec<Arc<dyn Connector>> {
                 .unwrap()
                 .allowing([loopback]),
         ),
+        // The providers dial a port nobody listens on, so a message in a test never leaves.
+        Arc::new(
+            connector_telegram::TelegramConnector::new()
+                .unwrap()
+                .at("http://127.0.0.1:9", [loopback]),
+        ),
+        Arc::new(
+            connector_discord::DiscordConnector::new()
+                .unwrap()
+                .at("http://127.0.0.1:9", [loopback]),
+        ),
     ]
 }
 

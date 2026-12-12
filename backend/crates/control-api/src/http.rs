@@ -50,16 +50,17 @@ impl AppState {
     /// The engine that starts and drives runs. It holds no state of its own, so one is made
     /// whenever it is needed.
     pub fn engine(&self) -> workflows::Engine<ApiRunner> {
-        workflows::Engine::new(
-            self.pool.clone(),
-            ApiRunner {
-                pool: self.pool.clone(),
-                connectors: Arc::clone(&self.connectors),
-                keyring: self.keyring.clone(),
-                private_egress: self.private_egress,
-            },
-            self.workflow_policy,
-        )
+        workflows::Engine::new(self.pool.clone(), self.runner(), self.workflow_policy)
+    }
+
+    /// What reaches devices, systems and channels for a run, and for a test message.
+    pub fn runner(&self) -> ApiRunner {
+        ApiRunner {
+            pool: self.pool.clone(),
+            connectors: Arc::clone(&self.connectors),
+            keyring: self.keyring.clone(),
+            private_egress: self.private_egress,
+        }
     }
 
     /// Looks for runs whose worker stopped, now and then, for as long as the service lives.
