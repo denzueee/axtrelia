@@ -81,6 +81,7 @@ impl From<connections::ConnectionError> for ApiError {
         Self(match error {
             ConnectionError::NotFound => AppError::NotFound,
             ConnectionError::Conflict => AppError::Conflict("it already exists".into()),
+            ConnectionError::InUse => AppError::Conflict("data points still read through it".into()),
             ConnectionError::CredentialsRequired => {
                 invalid("credentials", "required_when_settings_change")
             }

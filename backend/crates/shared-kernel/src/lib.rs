@@ -71,6 +71,8 @@ uuid_id!(ProjectId, "prj");
 uuid_id!(EnvironmentId, "env");
 uuid_id!(RoleBindingId, "rb");
 uuid_id!(ConnectionId, "conn");
+uuid_id!(AssetId, "ast");
+uuid_id!(DataPointId, "dpt");
 
 /// Proof of which tenant a piece of work belongs to.
 /// Built only from an authenticated credential or a runtime job, never from request input.

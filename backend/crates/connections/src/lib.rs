@@ -23,6 +23,9 @@ pub enum ConnectionError {
     NotFound,
     #[error("a connection with this name already exists in the environment")]
     Conflict,
+    /// Data points still read through it.
+    #[error("the connection is used by data points")]
+    InUse,
     /// Settings changed and the stored credentials were not sent again.
     #[error("credentials must be entered again when settings change")]
     CredentialsRequired,
@@ -50,6 +53,14 @@ impl From<sqlx::Error> for ConnectionError {
                     == Some("connections_organization_id_environment_id_fkey") =>
             {
                 Self::NotFound
+            }
+            // `data_points` holds the connection with ON DELETE RESTRICT.
+            Some("23503")
+                if database.and_then(|e| e.constraint()).is_some_and(|c| {
+                    c.starts_with("data_points_") && c.ends_with("_connection_id_fkey")
+                }) =>
+            {
+                Self::InUse
             }
             _ => Self::Database(error),
         }
