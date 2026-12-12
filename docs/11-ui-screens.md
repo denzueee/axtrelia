@@ -66,9 +66,9 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 
 | # | Screen | Route | Permission | API calls |
 |---|---|---|---|---|
-| 17 | [Members](../design/exports/17-members.png) | `/members` | `organization.manage` | built: `GET`, `POST /organizations/{org}/members`, status and role binding calls |
-| 18 | [Audit log](../design/exports/18-audit-log.png) | `/audit` | `audit.view` | `GET /audit-events` |
-| 19 | [Settings](../design/exports/19-settings.png) | `/settings` | `organization.manage`; `project.manage` for environments | built: `GET`, `POST /organizations/{org}/projects/{project}/environments`; planned: rename and delete |
+| 17 | [Members](../design/exports/17-members.png) | `/members` | `organization.manage` | built: `GET`, `POST /organizations/{org}/members`, `GET .../roles`, `POST .../members/{member}/status`, `POST .../role-bindings`, `DELETE .../role-bindings/{binding}`. A card per person with their roles and what each covers by name, an end date when there is one, suspend and reactivate, a form to give a role (what the role may do one click away, the place chosen by name) and removal after a second press. The person to add is found by the user id they read in Settings. Opens inside the project frame, as the app has no organization-level frame yet |
+| 18 | [Audit log](../design/exports/18-audit-log.png) | `/audit` | `audit.view` | built: `GET /organizations/{org}/audit-events`. A table newest first (when, who, action, on what, outcome in words: Allowed, Refused, Failed), filters by action prefix and outcome, details on request, and older entries loaded 50 at a time |
+| 19 | [Settings](../design/exports/19-settings.png) | `/settings` | `workspace.create`, `project.create`, `project.manage` to add | built: your account (the user id to send to an administrator), the workspaces, projects and environments with a form to add each (`POST .../workspaces`, `.../projects`, `.../environments`); the frame's switchers update at once. Planned: rename and delete |
 
 ## Built in the web app
 
