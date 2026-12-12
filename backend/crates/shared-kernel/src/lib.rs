@@ -79,6 +79,7 @@ uuid_id!(EventId, "evt");
 uuid_id!(DeliveryId, "dlv");
 uuid_id!(VersionId, "ver");
 uuid_id!(DeploymentId, "dep");
+uuid_id!(RuntimeId, "rtm");
 
 /// Proof of which tenant a piece of work belongs to.
 /// Built only from an authenticated credential or a runtime job, never from request input.

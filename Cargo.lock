@@ -947,6 +947,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "edge-protocol"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2866,6 +2879,26 @@ dependencies = [
  "signature",
  "spki",
  "zeroize",
+]
+
+[[package]]
+name = "runtimes"
+version = "0.1.0"
+dependencies = [
+ "audit",
+ "authz",
+ "edge-protocol",
+ "serde_json",
+ "shared-infra",
+ "shared-kernel",
+ "sqlx",
+ "tenancy",
+ "test-support",
+ "thiserror",
+ "time",
+ "tokio",
+ "uuid",
+ "workflows",
 ]
 
 [[package]]
