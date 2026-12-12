@@ -164,7 +164,25 @@ async fn serve(mut stream: TcpStream, state: Shared, unit: u8) {
         }
         let transaction = [head[0], head[1]];
         let asked_unit = head[6];
-        let fault = lock(&state).fault;
+        // Remembered before anything else, so a device that stays silent still counts it.
+        let function = pdu.first().copied().unwrap_or(0);
+        let (address, quantity) = match pdu.as_slice() {
+            [_, a1, a2, q1, q2] => (
+                u16::from_be_bytes([*a1, *a2]),
+                u16::from_be_bytes([*q1, *q2]),
+            ),
+            _ => (0, 0),
+        };
+        let fault = {
+            let mut state = lock(&state);
+            state.seen.push(Seen {
+                unit: asked_unit,
+                function,
+                address,
+                quantity,
+            });
+            state.fault
+        };
         let reply = match fault {
             Fault::Silent => continue,
             Fault::HangUp => return,
@@ -221,13 +239,7 @@ fn answer(state: &Shared, unit: u8, asked_unit: u8, pdu: &[u8], fault: Fault) ->
         ),
         _ => (0, 0),
     };
-    let mut state = lock(state);
-    state.seen.push(Seen {
-        unit: asked_unit,
-        function,
-        address,
-        quantity,
-    });
+    let state = lock(state);
     if let Fault::Exception(code) = fault {
         return exception(function, code);
     }

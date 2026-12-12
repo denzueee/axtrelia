@@ -43,7 +43,8 @@ pub async fn connect_tcp(
         match tokio::time::timeout_at(until, TcpStream::connect(address)).await {
             Ok(Ok(stream)) => {
                 // Requests are small and answered one at a time: do not wait to batch them.
-                stream.set_nodelay(true).map_err(|_| EgressError::Network)?;
+                // Only a latency matter, so a socket that refuses it is still used.
+                let _ = stream.set_nodelay(true);
                 return Ok(stream);
             }
             Ok(Err(_)) => last = EgressError::Network,

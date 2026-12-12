@@ -348,6 +348,17 @@ async fn health_is_a_modbus_server_answering() {
         host::health(session.as_ref(), &op_ctx()).await,
         Health::Healthy
     );
+    // A gateway that cannot reach its device, or a device that reports a failure, is not.
+    for code in [4, 11] {
+        sim.fault(Fault::Exception(code));
+        assert!(
+            matches!(
+                host::health(session.as_ref(), &op_ctx()).await,
+                Health::Unhealthy(error) if error.status == Some(u16::from(code))
+            ),
+            "exception {code}"
+        );
+    }
     sim.fault(Fault::Garbage);
     assert!(matches!(
         host::health(session.as_ref(), &op_ctx()).await,
@@ -440,13 +451,13 @@ async fn only_private_addresses_are_dialled() {
         panic!("localhost must be refused");
     };
     assert_eq!(error.class, ErrorClass::Authorization);
-    // A public address is never dialled, even where private networks are open.
-    let config = json!({ "host": "8.8.8.8", "timeout_ms": 500 });
-    let Err(ConnectFailure::Connector(error)) = open(&plain, config, Egress::PrivateAllowed).await
-    else {
-        panic!("a public address must be refused");
-    };
-    assert_eq!(error.class, ErrorClass::Authorization);
+    // A public address is never dialled, even where private networks are open, and it is
+    // refused when the settings are saved.
+    let error = plain
+        .validate(&json!({ "host": "8.8.8.8" }), &Secrets::new())
+        .unwrap_err();
+    assert_eq!(error.0[0].field, "config/host");
+    assert_eq!(error.0[0].issue, "address_not_allowed");
     // Without private egress nothing is dialled, the operator's exception included.
     let Err(ConnectFailure::Connector(error)) =
         open(&connector(), settings(&sim), Egress::Public).await
@@ -570,4 +581,77 @@ async fn closing_ends_the_connection() {
     // A session that is closed dials again if it is used.
     read(&connector, session.as_ref(), input).await.unwrap();
     assert_eq!(sim.connections(), 2);
+}
+
+#[tokio::test]
+async fn a_silent_device_is_asked_once_and_within_the_timeout() {
+    let sim = simulator().await;
+    let (connector, session) = session(&sim).await;
+    let input = json!({ "table": "holding", "address": 0, "count": 1 });
+    // The connection is in use, then the device goes quiet without closing it.
+    read(&connector, session.as_ref(), input.clone())
+        .await
+        .unwrap();
+    sim.fault(Fault::Silent);
+    let before = Instant::now();
+    let error = read(&connector, session.as_ref(), input).await.unwrap_err();
+    assert_eq!(error.class, ErrorClass::Timeout);
+    // `timeout_ms` is 300: one wait, not two, and one request, not two.
+    assert!(
+        before.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        before.elapsed()
+    );
+    assert_eq!(sim.requests().len(), 2);
+    assert_eq!(sim.connections(), 1);
+}
+
+/// A session that counts what reaches it, to see what the host lets through.
+struct Counting(std::sync::atomic::AtomicUsize);
+
+#[connector_sdk::async_trait]
+impl Session for Counting {
+    async fn health(&self, _ctx: &OpCtx) -> Health {
+        Health::Healthy
+    }
+
+    async fn execute(
+        &self,
+        _ctx: &OpCtx,
+        _op: &str,
+        _input: Value,
+    ) -> Result<Value, ConnectorError> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(json!({ "table": "holding", "address": 0, "raw": [] }))
+    }
+}
+
+#[tokio::test]
+async fn the_manifest_alone_keeps_register_counts_within_the_protocol() {
+    let counting = Counting(std::sync::atomic::AtomicUsize::new(0));
+    let connector = connector();
+    let ctx = op_ctx();
+    let ask = |table: &str, count: u32| {
+        let input = json!({ "table": table, "address": 0, "count": count });
+        host::execute(
+            connector.manifest(),
+            &counting,
+            &ctx,
+            "read_registers",
+            input,
+        )
+    };
+    for (table, count) in [("holding", 126), ("input", 2000), ("coils", 2001)] {
+        assert!(ask(table, count).await.is_err(), "{table} {count}");
+    }
+    for (table, count) in [
+        ("holding", 125),
+        ("input", 1),
+        ("coils", 2000),
+        ("discrete", 1),
+    ] {
+        assert!(ask(table, count).await.is_ok(), "{table} {count}");
+    }
+    // Only the four that fit reached the adapter.
+    assert_eq!(counting.0.load(std::sync::atomic::Ordering::SeqCst), 4);
 }

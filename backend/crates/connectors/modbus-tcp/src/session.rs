@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout_at};
 
 use crate::decode::{DataType, Layout, Order, decode};
 use crate::protocol::{Data, Failure, FrameError, Request, Table, parse, read_frame};
@@ -57,26 +57,31 @@ impl ModbusSession {
 
     /// Dials the device once, to prove it can be reached. Used when the session opens.
     pub(crate) async fn dial(&self) -> Result<(), ConnectorError> {
-        let stream = self.dial_stream().await?;
+        let stream = self.dial_stream(Instant::now() + self.patience).await?;
         self.link.lock().await.stream = Some(stream);
         Ok(())
     }
 
-    async fn dial_stream(&self) -> Result<TcpStream, ConnectorError> {
-        connect_tcp(&self.guard, &self.host, self.port, self.patience)
+    async fn dial_stream(&self, until: Instant) -> Result<TcpStream, ConnectorError> {
+        let left = until.saturating_duration_since(Instant::now());
+        connect_tcp(&self.guard, &self.host, self.port, left)
             .await
             .map_err(egress_error)
     }
 
-    /// One request and its answer. A connection that was reused may have been closed by the
-    /// device meanwhile; a read changes nothing, so one fresh connection is tried then.
+    /// One request and its answer, within `timeout_ms` in all: dialling, sending and waiting
+    /// share one deadline. A connection that was reused may have been closed by the device
+    /// meanwhile, which shows as a network failure at once; a read changes nothing, so one
+    /// fresh connection is tried then. A device that is silent or sends garbage is not asked
+    /// twice.
     async fn read(&self, table: Table, address: u16, count: u16) -> Result<Data, ConnectorError> {
         let mut link = self.link.lock().await;
+        let until = Instant::now() + self.patience;
         for attempt in 0..2 {
             let reused = link.stream.is_some();
             let mut stream = match link.stream.take() {
                 Some(stream) => stream,
-                None => self.dial_stream().await?,
+                None => self.dial_stream(until).await?,
             };
             let request = Request {
                 transaction: link.next_transaction,
@@ -86,7 +91,7 @@ impl ModbusSession {
                 count,
             };
             link.next_transaction = link.next_transaction.wrapping_add(1);
-            match self.exchange(&mut stream, &request).await {
+            match self.exchange(&mut stream, &request, until).await {
                 Ok(data) => {
                     link.stream = Some(stream);
                     return Ok(data);
@@ -97,8 +102,9 @@ impl ModbusSession {
                     return Err(error);
                 }
                 Err(Trouble::Link(error)) => {
-                    // The connection is dropped here. Retry only when it was an old one.
-                    if !(reused && attempt == 0) {
+                    // The connection is dropped here. Retry only when it was an old one that
+                    // failed outright.
+                    if !(reused && attempt == 0 && error.class == ErrorClass::Network) {
                         return Err(error);
                     }
                 }
@@ -110,14 +116,19 @@ impl ModbusSession {
         ))
     }
 
-    async fn exchange(&self, stream: &mut TcpStream, request: &Request) -> Result<Data, Trouble> {
+    async fn exchange(
+        &self,
+        stream: &mut TcpStream,
+        request: &Request,
+        until: Instant,
+    ) -> Result<Data, Trouble> {
         let bytes = request.encode();
-        match timeout(self.patience, stream.write_all(&bytes)).await {
+        match timeout_at(until, stream.write_all(&bytes)).await {
             Ok(Ok(())) => {}
             Ok(Err(_)) => return Err(Trouble::Link(network())),
             Err(_) => return Err(Trouble::Link(timed_out())),
         }
-        let frame = match timeout(self.patience, read_frame(stream)).await {
+        let frame = match timeout_at(until, read_frame(stream)).await {
             Err(_) => return Err(Trouble::Link(timed_out())),
             Ok(Err(FrameError::Io)) => return Err(Trouble::Link(network())),
             Ok(Err(FrameError::Malformed)) => return Err(Trouble::Link(not_modbus())),
@@ -292,12 +303,14 @@ impl Read {
 
 #[async_trait]
 impl Session for ModbusSession {
-    /// Healthy means a Modbus server answers. Any well-formed answer counts, an exception
-    /// included: a device that refuses address 0 is still there.
+    /// Healthy means the device answers. A reading is not needed: a device that refuses
+    /// address 0 (illegal function, address or quantity) is still there. A gateway that cannot
+    /// reach its device (10, 11), a device that reports a failure (4) or is busy (5, 6) is not
+    /// healthy.
     async fn health(&self, _ctx: &OpCtx) -> Health {
         match self.read(Table::Holding, 0, 1).await {
             Ok(_) => Health::Healthy,
-            Err(error) if error.status.is_some() => Health::Healthy,
+            Err(error) if matches!(error.status, Some(1..=3)) => Health::Healthy,
             Err(error) => Health::Unhealthy(error),
         }
     }

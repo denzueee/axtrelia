@@ -37,9 +37,9 @@ pub(crate) fn check(
     if !is_host(host) {
         issue("config/host", "not_a_host_name_or_address");
     } else if let Ok(ip) = host.parse::<IpAddr>() {
-        // Whether a private address is allowed is decided when connecting. This refuses what
-        // is never allowed, such as loopback and cloud metadata addresses.
-        if !Guard::new(Reach::Private)
+        // Whether private networks are open at all is decided when connecting. This refuses
+        // what is never dialled: public addresses, loopback and cloud metadata addresses.
+        if !Guard::new(Reach::PrivateOnly)
             .allowing(allowed.iter().copied())
             .permits(ip)
         {
