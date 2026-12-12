@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Added
+- `workflows` crate: workflow definitions (read a data point, condition, map, call) checked before they are stored; the canonical telemetry event; and a durable engine that keeps every step in PostgreSQL, picks up a run whose worker died, retries with a stable idempotency key and makes a delivery that arrives twice one run.
+- Migration `0005`: `workflows`, `executions` and `execution_steps`, with row-level security and a read-only dispatcher scope for finding unfinished runs.
+
 ## [0.5.0] - 2026-12-12
 
 Milestone M4: Modbus TCP and the device registry.
