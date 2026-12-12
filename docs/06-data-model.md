@@ -11,6 +11,7 @@ memberships *─* roles (role_bindings: scope_type, scope_id, expires_at)
 organizations 1─* connector_installs *─1 connectors(catalog)
 environments 1─* connections (connector_id, config jsonb, writes)
 connections 1─* connection_shares (environment_id, not built)
+environments 1─* assets 1─* data_points *─1 connections (operation, input jsonb, value_path)
 connection_secrets (connection_id, name, version, ciphertext, wrapped_key, key_id)
 sites/buildings/floors/areas ─ assets 1─* devices 1─* data_points (connection_id, mapping jsonb)
 workflows 1─* workflow_versions   deployments (environment_id, workflow_version_id, status, approvals)
@@ -41,6 +42,9 @@ CREATE POLICY tenant_isolation ON projects
   USING (organization_id = current_setting('app.organization_id', true)::uuid);
 
 -- connections and connection_secrets: see backend/migrations/0003_connections.up.sql
+-- assets and data_points: see backend/migrations/0004_devices.up.sql. A data point names an
+-- asset and a connection of the same environment (composite foreign keys). Deleting an asset
+-- deletes its data points; a connection that data points read through cannot be deleted.
 
 CREATE TABLE audit_log (
   id uuid PRIMARY KEY, organization_id uuid NOT NULL,
@@ -88,9 +92,9 @@ Defaults to confirm with owner and customers: raw payloads short, canonical tele
 
 SQLx migrations, forward-only, one per change, reviewed with the permission and RLS checklist. A CI test applies all migrations to an empty database and asserts every table with `organization_id` has RLS forced. Backups: managed PostgreSQL point-in-time recovery; restore drill before first customer. `[poc]`
 
-## Implemented so far (migrations 0001 to 0003)
+## Implemented so far (migrations 0001 to 0004)
 
-Tables: `organizations`, `audit_log`, `users`, `memberships`, `role_bindings`, `workspaces`, `projects`, `environments`, `connections`, `connection_secrets`. All have forced row-level security (a test fails the build otherwise).
+Tables: `organizations`, `audit_log`, `users`, `memberships`, `role_bindings`, `workspaces`, `projects`, `environments`, `connections`, `connection_secrets`, `assets`, `data_points`. All have forced row-level security (a test fails the build otherwise).
 
 Three transaction-local settings, all set by the server and never copied from a request:
 
