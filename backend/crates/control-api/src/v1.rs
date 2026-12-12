@@ -22,6 +22,7 @@ use crate::error::{ApiError, current_request_id, ok};
 use crate::http::AppState;
 use crate::input::{ApiJson, clean_name};
 
+const CONNECTORS: &str = "/organizations/{org}/connectors";
 const MEMBERS: &str = "/organizations/{org}/members";
 const MEMBER_STATUS: &str = "/organizations/{org}/members/{member}/status";
 const BINDINGS: &str = "/organizations/{org}/members/{member}/role-bindings";
@@ -41,6 +42,7 @@ pub fn api(state: AppState) -> ApiRouter {
         .endpoint(Get, "/me", SignedIn, me)
         .endpoint(Post, "/organizations", SignedIn, create_organization)
         .endpoint(Get, "/organizations/{org}", Member, get_organization)
+        .endpoint(Get, CONNECTORS, Member, list_connectors)
         .endpoint(Get, MEMBERS, manage, members::list)
         .endpoint(Post, MEMBERS, manage, members::add)
         .endpoint(Post, MEMBER_STATUS, manage, members::set_status)
@@ -77,6 +79,17 @@ struct NewName {
 struct NewEnvironment {
     name: String,
     kind: String,
+}
+
+/// The connector catalogue: each manifest with the schemas a form is drawn from.
+async fn list_connectors(State(state): State<AppState>) -> impl IntoResponse {
+    let mut manifests: Vec<_> = state
+        .connectors
+        .iter()
+        .map(|connector| connector.manifest().spec())
+        .collect();
+    manifests.sort_by(|a, b| a.id.cmp(&b.id));
+    ok(json!(manifests))
 }
 
 /// The caller and the organizations it belongs to. This is how a client learns which

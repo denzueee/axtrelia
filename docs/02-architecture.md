@@ -41,7 +41,8 @@ axtrelia/
   backend/
     crates/
       shared-kernel/        ids, tenant context, errors, time, pagination
-      shared-infra/         db pool, migrations, tenant transactions (later: tracing, retry, timeout, SSRF-guarded http client)
+      shared-infra/         db pool, migrations, tenant transactions (later: tracing, retry, timeout)
+      net-guard/            outbound address policy and the SSRF-guarded http client; no database, so runtimes can use it
       test-support/         dev-only: real PostgreSQL in Docker, owner migrations, restricted app role
       tenancy/  identity-link/  authz/  catalog/  connections/  assets/
       workflows/  notifications/  alerts/  deployments/  audit/  secrets/
@@ -70,7 +71,7 @@ axtrelia/
 
 ## Connector and provider registration
 
-Compile-time registry in the composition root (`runtime-bin/src/registry.rs` and `control-api` equivalent). Adding a connector means: a new crate implementing the SDK trait, a manifest, one line in the registry, conformance tests green. No other crate changes. See 05 and ADR-005.
+Compile-time registry in the composition root (`control-api/src/registry.rs`; the runtime gets its own). Adding a connector means: a new crate implementing the SDK trait, its manifest and conformance test, one line in the registry and the dependency entries in `Cargo.toml`. No other code changes; a test refuses a registered connector that does not run the suite. See 05 and ADR-005.
 
 ## Deployment models
 

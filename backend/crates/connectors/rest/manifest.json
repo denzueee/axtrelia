@@ -1,0 +1,93 @@
+{
+  "manifest_version": 1,
+  "id": "rest",
+  "name": "REST API",
+  "version": "0.1.0",
+  "category": "web",
+  "protocol": "http",
+  "runtime_compat": ">=0.1 <0.2",
+  "capabilities": ["read", "write"],
+  "operations": [
+    {
+      "id": "get",
+      "kind": "read",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": { "type": "string", "pattern": "^/", "maxLength": 2048 },
+          "query": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["status", "body"],
+        "properties": { "status": { "type": "integer" }, "body": true }
+      }
+    },
+    {
+      "id": "send",
+      "kind": "write",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["method", "path"],
+        "properties": {
+          "method": { "enum": ["POST", "PUT", "PATCH", "DELETE"] },
+          "path": { "type": "string", "pattern": "^/", "maxLength": 2048 },
+          "query": { "type": "object", "additionalProperties": { "type": "string" } },
+          "body": true,
+          "idempotency_key": { "type": "string", "minLength": 1, "maxLength": 200 }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["status", "body"],
+        "properties": { "status": { "type": "integer" }, "body": true }
+      }
+    }
+  ],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["base_url"],
+    "properties": {
+      "base_url": { "type": "string", "title": "Base URL", "format": "uri", "maxLength": 2048 },
+      "auth_type": {
+        "type": "string",
+        "title": "Authentication",
+        "enum": ["none", "bearer", "basic", "api_key"],
+        "default": "none"
+      },
+      "api_key_header": { "type": "string", "title": "API key header", "maxLength": 100 },
+      "health_path": { "type": "string", "title": "Health check path", "pattern": "^/", "default": "/", "maxLength": 2048 },
+      "headers": {
+        "type": "object",
+        "title": "Extra headers",
+        "additionalProperties": { "type": "string", "maxLength": 2048 },
+        "maxProperties": 20
+      }
+    }
+  },
+  "auth_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "username": { "type": "string", "title": "User name", "minLength": 1 },
+      "password": { "type": "string", "title": "Password", "minLength": 1, "x-secret": true },
+      "token": { "type": "string", "title": "Token", "minLength": 1, "x-secret": true },
+      "api_key": { "type": "string", "title": "API key", "minLength": 1, "x-secret": true }
+    }
+  },
+  "ui_schema": {
+    "order": {
+      "config": ["base_url", "auth_type", "api_key_header", "headers", "health_path"],
+      "auth": ["username", "password", "token", "api_key"]
+    }
+  },
+  "required_permissions": ["connection.test"],
+  "network": { "egress": "private-allowed" },
+  "security": { "writes": "policy" },
+  "docs_url": ""
+}

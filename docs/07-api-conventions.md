@@ -50,7 +50,7 @@ Codes are stable strings, upper snake case, listed in the OpenAPI document. Erro
 | Org structure (built) | `POST .../workspaces`, `POST .../workspaces/{ws}/projects`, `POST .../projects/{project}/environments` | `workspace.create`, `project.create`, `project.manage` |
 | Members and roles (built) | `GET`, `POST /organizations/{org}/members`, `POST .../members/{member}/status`, `POST .../members/{member}/role-bindings`, `DELETE .../role-bindings/{binding}` | `organization.manage`, within the limits in 04. A grant always names `scope_type` (and `scope_id` below the organization) and refuses unknown fields |
 | Invitations | `POST /organizations/{org}/invitations` | `organization.manage` |
-| Catalogue | `GET /connectors` | `organization.view` |
+| Catalogue (built) | `GET /organizations/{org}/connectors`: each manifest with its schemas | member |
 | Catalogue | `POST /connector-installs` | `organization.manage` |
 | Connections | `POST /projects/{id}/connections`, `POST /connections/{id}/test`, `POST /projects/{id}/connections/test` (settings in the body, nothing stored) | `connection.create`, `connection.test` |
 | Devices | `POST /connections/{id}/discover`, `POST /assets`, `POST /data-points` | `device.manage` |

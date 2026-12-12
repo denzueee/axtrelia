@@ -12,6 +12,8 @@ workspace = true
 auth = { version = "0.1.0", path = "../auth" }
 audit = { version = "0.1.0", path = "../audit" }
 authz = { version = "0.1.0", path = "../authz" }
+connector-rest = { version = "0.1.0", path = "../connectors/rest" }
+connector-sdk = { version = "0.1.0", path = "../connector-sdk" }
 axum = "0.8.9"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

@@ -1,0 +1,22 @@
+[package]
+name = "net-guard"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# No default features: the system proxy would resolve names behind the guard's back.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2"] }
+rustls = { version = "0.23.49", default-features = false }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = { version = "1.54", features = ["net"] }
+url = "2"
+
+[dev-dependencies]
+axum = "0.8.9"
+tokio = { version = "1.54", features = ["rt", "macros", "net", "time"] }
