@@ -64,6 +64,10 @@ fn base_url(text: &str, allowed: &[std::net::IpAddr]) -> Result<Url, &'static st
     let guard = Guard::new(Reach::Private).allowing(allowed.iter().copied());
     let guard =
         GuardedClient::new(guard, std::time::Duration::from_secs(1)).map_err(|_| "unusable")?;
+    // The URL parser drops these silently, so the stored text would not be what is dialled.
+    if text.chars().any(|c| c.is_control() || c == ' ') {
+        return Err("not_an_http_url");
+    }
     let url = guard.check_url(text).map_err(|error| match error {
         net_guard::EgressError::Blocked => "address_not_allowed",
         _ => "not_an_http_url",

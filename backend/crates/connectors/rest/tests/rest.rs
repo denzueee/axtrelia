@@ -457,6 +457,10 @@ fn settings_rules_beyond_the_schema() {
         // Opening an address does not switch the other rules off.
         "http://127.0.0.1/api?x=1",
         "http://user:pw@127.0.0.1/",
+        // The URL parser would drop these and dial something else than what is stored.
+        "https://crm.example.com/\u{0}",
+        "https://crm.exa\nmple.com",
+        "https://crm.example.com ",
     ] {
         let found = refused(json!({ "base_url": url }), Secrets::new());
         assert!(found[0].starts_with("config/base_url:"), "{url}: {found:?}");
