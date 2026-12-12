@@ -219,7 +219,8 @@ impl Manifest {
         }
     }
 
-    pub(crate) fn input_is_valid(&self, op: &str, input: &Value) -> bool {
+    /// Whether an input matches the schema of an operation, for callers that store one.
+    pub fn input_is_valid(&self, op: &str, input: &Value) -> bool {
         self.operations
             .get(op)
             .is_some_and(|(schema, _)| schema.is_valid(input))

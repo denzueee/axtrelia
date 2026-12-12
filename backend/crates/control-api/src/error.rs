@@ -81,7 +81,9 @@ impl From<connections::ConnectionError> for ApiError {
         Self(match error {
             ConnectionError::NotFound => AppError::NotFound,
             ConnectionError::Conflict => AppError::Conflict("it already exists".into()),
-            ConnectionError::InUse => AppError::Conflict("data points still read through it".into()),
+            ConnectionError::InUse => {
+                AppError::Conflict("data points still read through it".into())
+            }
             ConnectionError::CredentialsRequired => {
                 invalid("credentials", "required_when_settings_change")
             }
@@ -90,6 +92,23 @@ impl From<connections::ConnectionError> for ApiError {
                 AppError::Internal(Box::new(fault))
             }
             ConnectionError::Database(e) => database_error(e),
+        })
+    }
+}
+
+impl From<devices::DeviceError> for ApiError {
+    fn from(error: devices::DeviceError) -> Self {
+        use devices::DeviceError;
+        Self(match error {
+            DeviceError::NotFound => AppError::NotFound,
+            DeviceError::Conflict => AppError::Conflict("the name is already used".into()),
+            DeviceError::UnknownParent(which) => {
+                AppError::Validation(vec![shared_kernel::ErrorDetail {
+                    field: Some(format!("{which}_id")),
+                    issue: "no_such_thing_in_this_environment".to_string(),
+                }])
+            }
+            DeviceError::Database(e) => database_error(e),
         })
     }
 }

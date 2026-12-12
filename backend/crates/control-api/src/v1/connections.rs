@@ -32,7 +32,7 @@ use crate::http::AppState;
 use crate::input::{ApiJson, clean_name, invalid};
 
 /// How long a connection test may take altogether.
-const TEST_DEADLINE: Duration = Duration::from_secs(15);
+pub(super) const TEST_DEADLINE: Duration = Duration::from_secs(15);
 
 #[derive(Deserialize)]
 pub struct Draft {
@@ -60,7 +60,7 @@ pub struct ChangeBody {
     credentials: Option<BTreeMap<String, String>>,
 }
 
-fn environment(tenant: &Tenant) -> Result<EnvironmentId, ApiError> {
+pub(super) fn environment(tenant: &Tenant) -> Result<EnvironmentId, ApiError> {
     Ok(tenant
         .resource
         .environment
@@ -75,7 +75,7 @@ fn connection_id(params: &HashMap<String, String>) -> Result<ConnectionId, ApiEr
         .ok_or(AppError::NotFound)?)
 }
 
-fn connector(state: &AppState, id: &str) -> Result<Arc<dyn Connector>, ApiError> {
+pub(super) fn connector(state: &AppState, id: &str) -> Result<Arc<dyn Connector>, ApiError> {
     state
         .connectors
         .iter()
@@ -84,14 +84,14 @@ fn connector(state: &AppState, id: &str) -> Result<Arc<dyn Connector>, ApiError>
         .ok_or_else(|| invalid("connector_id", "no such connector"))
 }
 
-fn keyring(state: &AppState) -> Result<&Keyring, ApiError> {
+pub(super) fn keyring(state: &AppState) -> Result<&Keyring, ApiError> {
     state
         .keyring
         .as_deref()
         .ok_or_else(|| ApiError(AppError::Unavailable("no key file is configured".into())))
 }
 
-fn to_secrets<'a>(values: impl Iterator<Item = (&'a str, &'a str)>) -> Secrets {
+pub(super) fn to_secrets<'a>(values: impl Iterator<Item = (&'a str, &'a str)>) -> Secrets {
     values.fold(Secrets::new(), |all, (name, value)| all.with(name, value))
 }
 
@@ -119,7 +119,7 @@ fn settings_refused(error: ConfigError) -> ApiError {
 }
 
 /// Whether any name or text in the settings holds a NUL.
-fn holds_nul(value: &Value) -> bool {
+pub(super) fn holds_nul(value: &Value) -> bool {
     match value {
         Value::String(text) => text.contains('\0'),
         Value::Array(items) => items.iter().any(holds_nul),
