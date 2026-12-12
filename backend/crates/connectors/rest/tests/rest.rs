@@ -302,6 +302,13 @@ async fn a_path_cannot_leave_the_base_url() {
         "/..;/admin",
         "/%2E%2E%3b/admin",
         "/a/./b",
+        // The URL parser drops tabs, newlines and trailing spaces, which would rebuild the
+        // forms above after they were checked.
+        "/x/..%2\tfadmin",
+        "/.\t.;/admin",
+        "/x/..%2\nfadmin",
+        "/x/..; ",
+        "/x/\u{0}y",
     ] {
         let error = run(&stub, &op_ctx(), "get", json!({ "path": path }))
             .await
