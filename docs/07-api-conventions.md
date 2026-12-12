@@ -34,6 +34,7 @@ Lists: `GET /projects/{id}/connections?limit=50&cursor=...&sort=-created_at&filt
 | 403 | authenticated, permission missing (`PERMISSION_DENIED`) |
 | 404 | not found or not in your tenant (`NOT_FOUND`) |
 | 409 | version or state conflict (`CONFLICT`) |
+| 413 / 415 | body too large (`PAYLOAD_TOO_LARGE`) / not `application/json` (`UNSUPPORTED_MEDIA_TYPE`) |
 | 429 | rate limit, with `Retry-After` |
 | 502 / 504 | upstream target failure / timeout, with the connector error class |
 
@@ -63,7 +64,7 @@ Every endpoint below an organization carries the organization in its path, so th
 
 Each endpoint declares its access (signed in, member, or a permission) where its route is added, and the same declaration is what enforces it, so a route without one does not compile (`control_api::access`). The negative tests are generated from those declarations. Request and response types and the error set are not declared yet; they arrive with the OpenAPI document.
 
-A node is visible to a member who holds `organization.view` on it or on anything below it. A member asking for a node it cannot see gets `404`. Cursor pagination is not built yet: the hierarchy lists return everything.
+A node is visible to a member who holds `organization.view` on it or on anything below it. A member asking for a node it cannot see, the organization included, gets `404`, for reads and for refused writes below the organization alike. Both are audited. Cursor pagination is not built yet: the hierarchy lists return everything.
 
 ## Sample: test a connection
 
