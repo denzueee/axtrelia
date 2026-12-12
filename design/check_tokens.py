@@ -1,4 +1,5 @@
-"""Fails when a colour pair used on the screens is below WCAG 2.2 AA contrast, in either theme.
+"""Fails when a colour pair used on the screens is below WCAG 2.2 AA contrast, in either theme
+or in any alternative palette.
 
 Run:  python design/check_tokens.py
 """
@@ -24,6 +25,10 @@ PAIRS += [
     ("border/control", "bg/surface", 3.0),
     ("border/control", "bg/app", 3.0),
     ("status/danger", "bg/app", 3.0),
+    ("nav/text", "nav/bg", 4.5),
+    ("nav/text-strong", "nav/active", 4.5),
+    ("nav/text-strong", "nav/bg", 4.5),
+    ("nav/accent", "nav/bg", 4.5),
 ]
 PAIRS += [(f"status/{tone}", f"status/{tone}-subtle", 4.5) for tone in ("ok", "warn", "danger", "info")]
 
@@ -39,10 +44,21 @@ def ratio(first, second):
     return (high + 0.05) / (low + 0.05)
 
 
-def failures():
+def themes():
+    """Light, dark, and each alternative palette laid over light."""
     for mode in ("light", "dark"):
+        yield mode, {name: values[mode] for name, values in TOKENS["color"].items()}
+    light = {name: values["light"] for name, values in TOKENS["color"].items()}
+    for palette, overrides in TOKENS.get("palettes", {}).items():
+        unknown = set(overrides) - set(light)
+        assert not unknown, f"palette {palette} names unknown tokens: {unknown}"
+        yield palette, {**light, **overrides}
+
+
+def failures():
+    for mode, colours in themes():
         for foreground, background, minimum in PAIRS:
-            value = ratio(TOKENS["color"][foreground][mode], TOKENS["color"][background][mode])
+            value = ratio(colours[foreground], colours[background])
             if value < minimum:
                 yield f"{mode}: {foreground} on {background} is {value:.2f}:1, needs {minimum}:1"
 
@@ -54,4 +70,4 @@ if __name__ == "__main__":
     found = list(failures())
     if found:
         sys.exit("\n".join(found))
-    print(f"{len(PAIRS)} colour pairs pass in light and dark")
+    print(f"{len(PAIRS)} colour pairs pass in {len(list(themes()))} themes")
