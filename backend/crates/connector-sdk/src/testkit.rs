@@ -80,9 +80,8 @@ pub async fn check(connector: &dyn Connector, fixture: &Fixture) -> Result<(), V
     for (op, input) in &fixture.operations {
         match host::execute(manifest, session.as_ref(), &ctx(), op, input.clone()).await {
             Ok(output) => {
-                let text = output.to_string();
                 for (name, secret) in fixture.secrets.iter() {
-                    if is_marked_secret(connector, name) && text.contains(secret.expose()) {
+                    if is_marked_secret(connector, name) && repeats(&output, secret.expose()) {
                         failures.push(format!("{op} returns the secret {name}"));
                     }
                 }
@@ -101,7 +100,7 @@ pub async fn check(connector: &dyn Connector, fixture: &Fixture) -> Result<(), V
         )),
     }
 
-    if host::close(session.as_ref(), &ctx()).await.is_err() {
+    if host::close(session.as_ref()).await.is_err() {
         failures.push("close did not finish in time".into());
     }
 
@@ -109,6 +108,21 @@ pub async fn check(connector: &dyn Connector, fixture: &Fixture) -> Result<(), V
         Ok(())
     } else {
         Err(failures)
+    }
+}
+
+/// Looks in the strings themselves: in serialised JSON a quote or a newline is escaped.
+fn repeats(value: &Value, secret: &str) -> bool {
+    if secret.is_empty() {
+        return false;
+    }
+    match value {
+        Value::String(text) => text.contains(secret),
+        Value::Array(items) => items.iter().any(|item| repeats(item, secret)),
+        Value::Object(map) => map
+            .iter()
+            .any(|(key, item)| key.contains(secret) || repeats(item, secret)),
+        _ => false,
     }
 }
 

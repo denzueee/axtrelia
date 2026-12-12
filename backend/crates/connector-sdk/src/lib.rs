@@ -14,7 +14,7 @@ pub use async_trait::async_trait;
 pub use connector::{ConnectCtx, Connector, Health, OpCtx, Secret, Secrets, Session};
 pub use error::{ConfigError, ConnectorError, ErrorClass, FieldIssue};
 pub use manifest::{
-    Capability, Category, Egress, Manifest, ManifestError, Network, Operation, OperationKind,
-    Security, Writes,
+    Capability, Category, Egress, Manifest, ManifestError, ManifestSpec, Network, Operation,
+    OperationKind, Security, Writes,
 };
 pub use tokio_util::sync::CancellationToken;

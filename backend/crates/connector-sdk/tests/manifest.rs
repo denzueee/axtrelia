@@ -88,7 +88,10 @@ fn credentials_are_strings_and_secret_ones_are_marked() {
 #[test]
 fn a_schema_cannot_pull_in_files_or_urls() {
     for reference in ["https://example.com/schema.json", "file:///etc/passwd"] {
-        refused(|m| m["config_schema"]["properties"]["target"] = json!({ "$ref": reference }));
+        // Output schemas are free JSON Schema, so here the validator itself has to refuse.
+        let message =
+            refused(|m| m["operations"][0]["output_schema"] = json!({ "$ref": reference }));
+        assert!(message.contains("not a usable"), "{message}");
     }
 }
 
@@ -104,4 +107,76 @@ fn a_refused_setting_names_the_field_and_not_the_value() {
     let shown = format!("{error:?}");
     assert!(shown.contains("auth/token"), "{shown}");
     assert!(!shown.contains("hunter2"), "{shown}");
+}
+
+#[test]
+fn every_part_of_a_settings_schema_is_declared() {
+    let nested =
+        |property: Value| move |m: &mut Value| m["config_schema"]["properties"]["proxy"] = property;
+    // Open nested object, untyped node, untyped array, map without a value shape.
+    refused(nested(
+        json!({ "type": "object", "properties": { "host": { "type": "string" } } }),
+    ));
+    refused(nested(json!({})));
+    refused(nested(json!({ "type": "array" })));
+    refused(nested(
+        json!({ "type": "object", "additionalProperties": true }),
+    ));
+    refused(nested(json!({
+        "type": "array",
+        "items": { "type": "object", "properties": {} }
+    })));
+    for keyword in [
+        "$ref",
+        "allOf",
+        "anyOf",
+        "oneOf",
+        "patternProperties",
+        "$defs",
+    ] {
+        refused(nested(json!({ "type": "string", keyword: {} })));
+    }
+    refused(|m| m["auth_schema"]["patternProperties"] = json!({ "token$": { "type": "integer" } }));
+    // A map of declared shape is fine.
+    parse(nested(json!({
+        "type": "object",
+        "additionalProperties": { "type": "string" }
+    })))
+    .unwrap();
+}
+
+#[test]
+fn secret_names_are_recognised_however_they_are_written() {
+    for name in [
+        "privateKey",
+        "secret_access_key",
+        "SecretKey",
+        "passphrase",
+        "tokens",
+        "Api-Keys",
+        "authorization",
+        "session_cookie",
+    ] {
+        refused(|m| m["config_schema"]["properties"][name] = json!({ "type": "string" }));
+    }
+    parse(|m| m["config_schema"]["properties"]["address"] = json!({ "type": "string" })).unwrap();
+}
+
+#[test]
+fn a_missing_or_unknown_setting_is_named() {
+    let manifest = parse(|_| {}).unwrap();
+    let error = manifest
+        .validate_settings(&json!({ "surprise": 1 }), &json!({}))
+        .unwrap_err();
+    let fields: Vec<&str> = error.0.iter().map(|i| i.field.as_str()).collect();
+    assert!(fields.contains(&"config/target"), "{fields:?}");
+    assert!(fields.contains(&"config/surprise"), "{fields:?}");
+
+    let mut made_up = serde_json::Map::new();
+    made_up.insert("x".repeat(500), json!(1));
+    made_up.insert("target".into(), json!("here"));
+    let error = manifest
+        .validate_settings(&made_up.into(), &json!({}))
+        .unwrap_err();
+    assert!(error.0[0].field.len() < 100);
 }

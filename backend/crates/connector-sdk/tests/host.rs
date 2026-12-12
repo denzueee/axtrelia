@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use common::{Fault, Stub, fixture};
 use connector_sdk::host::{self, ConnectFailure};
-use connector_sdk::{ConnectCtx, Connector, ErrorClass, Health, OpCtx, Session};
+use connector_sdk::{ConnectCtx, Connector, Egress, ErrorClass, Health, OpCtx, Session};
 use serde_json::{Value, json};
 use shared_kernel::{OrganizationId, TenantContext};
 use tokio::time::Instant;
@@ -123,4 +123,48 @@ async fn secrets_never_print() {
     let shown = format!("{secrets:?}");
     assert!(shown.contains("***"), "{shown}");
     assert!(!shown.contains("s3cr3t"), "{shown}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_expired_call_never_reaches_the_adapter() {
+    let stub = Stub::new(Fault::None);
+    let session = open(&stub, fixture().config).await.unwrap();
+    let ctx = op_ctx();
+    tokio::time::advance(Duration::from_secs(6)).await;
+    let error = host::execute(
+        stub.manifest(),
+        session.as_ref(),
+        &ctx,
+        "echo",
+        json!({ "text": "x" }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.class, ErrorClass::Timeout);
+    assert_eq!(stub.calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_session_is_closed_even_after_its_call_was_cancelled() {
+    let stub = Stub::new(Fault::None);
+    let session = open(&stub, fixture().config).await.unwrap();
+    let ctx = op_ctx();
+    ctx.cancel.cancel();
+    host::close(session.as_ref()).await.unwrap();
+    assert_eq!(stub.closed.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_public_only_connector_never_gets_private_egress() {
+    let stub = Stub::new(Fault::None);
+    let ctx = op_ctx();
+    let connect = ConnectCtx {
+        tenant: ctx.tenant,
+        secrets: fixture().secrets,
+        egress: Egress::PrivateAllowed,
+    };
+    host::connect(&stub, &ctx, connect, fixture().config)
+        .await
+        .unwrap();
+    assert_eq!(*stub.egress.lock().unwrap(), Some(Egress::Public));
 }

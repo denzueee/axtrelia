@@ -55,7 +55,7 @@ impl Secrets {
     }
 
     /// The object `auth_schema` describes.
-    pub(crate) fn to_value(&self) -> Value {
+    pub fn to_value(&self) -> Value {
         Value::Object(
             self.iter()
                 .map(|(k, v)| (k.to_string(), Value::from(v.expose())))

@@ -3,12 +3,17 @@
 //! Writes are refused here: they stay disabled until policy, permission and approval exist.
 
 use std::future::Future;
+use std::time::Duration;
 
 use serde_json::Value;
+use tokio::time::Instant;
 
 use crate::connector::{ConnectCtx, Connector, Health, OpCtx, Session};
 use crate::error::{ConfigError, ConnectorError, ErrorClass};
-use crate::manifest::{Manifest, OperationKind};
+use crate::manifest::{Egress, Manifest, OperationKind};
+
+/// How long a session gets to close.
+const CLOSE_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ConnectFailure {
@@ -22,26 +27,36 @@ async fn within<T>(ctx: &OpCtx, work: impl Future<Output = T>) -> Result<T, Conn
     if ctx.cancel.is_cancelled() {
         return Err(cancelled());
     }
+    // `timeout_at` polls the work once before it looks at the clock.
+    if Instant::now() >= ctx.deadline {
+        return Err(expired());
+    }
     tokio::select! {
         biased;
         () = ctx.cancel.cancelled() => Err(cancelled()),
-        result = tokio::time::timeout_at(ctx.deadline, work) => result.map_err(|_| {
-            ConnectorError::new(ErrorClass::Timeout, "the target did not answer in time")
-        }),
+        result = tokio::time::timeout_at(ctx.deadline, work) => result.map_err(|_| expired()),
     }
+}
+
+fn expired() -> ConnectorError {
+    ConnectorError::new(ErrorClass::Timeout, "the target did not answer in time")
 }
 
 fn cancelled() -> ConnectorError {
     ConnectorError::new(ErrorClass::Timeout, "the call was cancelled").retryable(false)
 }
 
-/// Validates the settings, then opens a session before the deadline.
+/// Validates the settings, then opens a session before the deadline. A connector whose
+/// manifest asks for public egress only never gets more, whatever the caller passes.
 pub async fn connect(
     connector: &dyn Connector,
     op: &OpCtx,
-    ctx: ConnectCtx,
+    mut ctx: ConnectCtx,
     config: Value,
 ) -> Result<Box<dyn Session>, ConnectFailure> {
+    if connector.manifest().spec().network.egress == Egress::Public {
+        ctx.egress = Egress::Public;
+    }
     connector.validate(&config, &ctx.secrets)?;
     Ok(within(op, connector.connect(ctx, config)).await??)
 }
@@ -90,7 +105,10 @@ pub async fn execute(
     Ok(output)
 }
 
-/// Releases the session, giving up at the deadline.
-pub async fn close(session: &dyn Session, ctx: &OpCtx) -> Result<(), ConnectorError> {
-    within(ctx, session.close()).await
+/// Releases the session. It takes no `OpCtx` on purpose: a session must be closed also after
+/// its call was cancelled or ran out of time.
+pub async fn close(session: &dyn Session) -> Result<(), ConnectorError> {
+    tokio::time::timeout(CLOSE_GRACE, session.close())
+        .await
+        .map_err(|_| ConnectorError::new(ErrorClass::Timeout, "the session did not close"))
 }

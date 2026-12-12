@@ -4,6 +4,7 @@
 mod common;
 
 use common::{Fault, Stub, fixture};
+use connector_sdk::Secrets;
 use connector_sdk::testkit::check;
 
 #[tokio::test]
@@ -20,6 +21,7 @@ async fn each_fault_is_reported() {
         (Fault::WrongOutput, "unexpected shape"),
         (Fault::RunsUnknownOperations, "must be UnsupportedOperation"),
         (Fault::HangsOnExecute, "did not answer in time"),
+        (Fault::HangsOnClose, "close did not finish"),
         (Fault::RefusesToConnect, "connect failed"),
     ] {
         let fixture = fixture();
@@ -44,4 +46,14 @@ async fn a_read_operation_without_a_fixture_is_reported() {
     fixture.operations.clear();
     let failures = check(&Stub::new(Fault::None), &fixture).await.unwrap_err();
     assert_eq!(failures, ["the fixture does not exercise echo"]);
+}
+
+#[tokio::test]
+async fn a_leaked_secret_is_found_even_when_json_would_escape_it() {
+    let mut fixture = fixture();
+    fixture.secrets = Secrets::new().with("token", "-----BEGIN KEY-----\nabc\"def\\\n");
+    let failures = check(&Stub::new(Fault::EchoesSecret), &fixture)
+        .await
+        .unwrap_err();
+    assert_eq!(failures, ["echo returns the secret token"]);
 }

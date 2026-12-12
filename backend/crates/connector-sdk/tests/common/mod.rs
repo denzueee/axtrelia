@@ -4,8 +4,8 @@
 // Each test binary uses its own part of the stub.
 #![allow(dead_code)]
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use connector_sdk::testkit::Fixture;
@@ -25,6 +25,7 @@ pub enum Fault {
     WrongOutput,
     RunsUnknownOperations,
     HangsOnExecute,
+    HangsOnClose,
     RefusesToConnect,
 }
 
@@ -83,6 +84,10 @@ pub struct Stub {
     fault: Fault,
     /// How many operations reached the adapter.
     pub calls: Arc<AtomicUsize>,
+    /// How many sessions were closed.
+    pub closed: Arc<AtomicUsize>,
+    /// The egress the last session was given.
+    pub egress: Arc<Mutex<Option<Egress>>>,
 }
 
 impl Stub {
@@ -91,6 +96,8 @@ impl Stub {
             manifest: Manifest::parse(&manifest_json().to_string()).unwrap(),
             fault,
             calls: Arc::default(),
+            closed: Arc::default(),
+            egress: Arc::default(),
         }
     }
 }
@@ -118,11 +125,7 @@ impl Connector for Stub {
         if self.fault == Fault::AcceptsAnything {
             return Ok(());
         }
-        let auth: serde_json::Map<String, Value> = secrets
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.expose().into()))
-            .collect();
-        self.manifest.validate_settings(config, &auth.into())
+        self.manifest.validate_settings(config, &secrets.to_value())
     }
 
     async fn connect(
@@ -136,6 +139,7 @@ impl Connector for Stub {
                 "the target refused the credentials",
             ));
         }
+        *self.egress.lock().unwrap() = Some(ctx.egress);
         Ok(Box::new(StubSession {
             fault: self.fault,
             token: ctx
@@ -144,6 +148,7 @@ impl Connector for Stub {
                 .map(|s| s.expose().to_string())
                 .unwrap_or_default(),
             calls: self.calls.clone(),
+            closed: self.closed.clone(),
         }))
     }
 }
@@ -152,10 +157,18 @@ struct StubSession {
     fault: Fault,
     token: String,
     calls: Arc<AtomicUsize>,
+    closed: Arc<AtomicUsize>,
 }
 
 #[async_trait]
 impl Session for StubSession {
+    async fn close(&self) {
+        if self.fault == Fault::HangsOnClose {
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+        }
+        self.closed.fetch_add(1, Ordering::SeqCst);
+    }
+
     async fn health(&self, _ctx: &OpCtx) -> Health {
         if self.fault == Fault::Unhealthy {
             return Health::Unhealthy(ConnectorError::new(ErrorClass::Network, "unreachable"));

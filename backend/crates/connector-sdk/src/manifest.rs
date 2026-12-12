@@ -3,22 +3,60 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use jsonschema::Validator;
+use jsonschema::error::ValidationErrorKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{ConfigError, FieldIssue};
 
-/// Property names that hold a secret. A manifest may not declare one as plain configuration.
+/// How much of an unknown property's name an error repeats.
+const MAX_ECHOED_NAME: usize = 64;
+
+/// How property names that hold a secret end, ignoring case, `_`, `-` and a plural `s`. A
+/// manifest may not declare one as plain configuration.
 const SECRET_SUFFIXES: &[&str] = &[
     "password",
     "passwd",
+    "passphrase",
     "secret",
-    "token",
-    "api_key",
+    "secretkey",
+    "accesskey",
+    "privatekey",
     "apikey",
-    "private_key",
+    "token",
     "credential",
-    "credentials",
+    "authorization",
+    "cookie",
+];
+
+/// The JSON Schema keywords settings may use. References, combinators and pattern properties
+/// are left out, so every field of a connection's settings is declared where it can be checked
+/// and rendered as a form.
+const SETTING_KEYWORDS: &[&str] = &[
+    "type",
+    "title",
+    "description",
+    "default",
+    "properties",
+    "required",
+    "additionalProperties",
+    "items",
+    "enum",
+    "const",
+    "format",
+    "pattern",
+    "minLength",
+    "maxLength",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "minItems",
+    "maxItems",
+    "uniqueItems",
+    "minProperties",
+    "maxProperties",
+    "x-secret",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +173,8 @@ impl Manifest {
             serde_json::from_str(json).map_err(|e| ManifestError::Shape(e.to_string()))?;
         check_identity(&spec)?;
         check_operations(&spec)?;
+        check_setting("config_schema", &spec.config_schema)?;
+        check_setting("auth_schema", &spec.auth_schema)?;
         check_no_secrets(&spec.config_schema)?;
         check_auth_properties(&spec.auth_schema)?;
         let config = compile_closed_object("config_schema", &spec.config_schema)?;
@@ -191,13 +231,35 @@ impl Manifest {
 
 /// Field and rule only: the validator's own messages quote the value, which may be a secret.
 fn issues(prefix: &str, schema: &Validator, value: &Value) -> Vec<FieldIssue> {
-    schema
-        .iter_errors(value)
-        .map(|error| FieldIssue {
-            field: format!("{prefix}{}", error.instance_path()),
-            issue: error.kind().keyword().to_string(),
-        })
-        .collect()
+    let mut found = Vec::new();
+    for error in schema.iter_errors(value) {
+        let parent = format!("{prefix}{}", error.instance_path());
+        let issue = error.kind().keyword().to_string();
+        // These two are reported on the object; a form needs the property.
+        let names: Vec<String> = match error.kind() {
+            ValidationErrorKind::Required { property } => {
+                property.as_str().map(str::to_string).into_iter().collect()
+            }
+            ValidationErrorKind::AdditionalProperties { unexpected } => unexpected.clone(),
+            _ => Vec::new(),
+        };
+        if names.is_empty() {
+            found.push(FieldIssue {
+                field: parent,
+                issue,
+            });
+            continue;
+        }
+        for name in names {
+            // A name the caller made up is echoed only in part.
+            let name: String = name.chars().take(MAX_ECHOED_NAME).collect();
+            found.push(FieldIssue {
+                field: format!("{parent}/{name}"),
+                issue: issue.clone(),
+            });
+        }
+    }
+    found
 }
 
 fn check_identity(spec: &ManifestSpec) -> Result<(), ManifestError> {
@@ -261,8 +323,44 @@ fn compile_closed_object(what: &str, schema: &Value) -> Result<Validator, Manife
     compile(what, schema)
 }
 
+/// Every node of a settings schema says what it accepts: a known keyword set, one type, and
+/// for objects either no other properties or other properties of a declared shape.
+fn check_setting(path: &str, schema: &Value) -> Result<(), ManifestError> {
+    let Some(map) = schema.as_object() else {
+        return rule(format!("{path} must be a schema object"));
+    };
+    if let Some(keyword) = map.keys().find(|k| !SETTING_KEYWORDS.contains(&k.as_str())) {
+        return rule(format!(
+            "{path} uses {keyword}, which settings do not allow"
+        ));
+    }
+    match map.get("type").and_then(Value::as_str) {
+        Some("string" | "integer" | "number" | "boolean") => Ok(()),
+        Some("array") => match map.get("items") {
+            Some(items) => check_setting(&format!("{path}/items"), items),
+            None => rule(format!("{path} must declare items")),
+        },
+        Some("object") => {
+            if let Some(properties) = map.get("properties").and_then(Value::as_object) {
+                for (name, property) in properties {
+                    check_setting(&format!("{path}/{name}"), property)?;
+                }
+            }
+            match map.get("additionalProperties") {
+                Some(Value::Bool(false)) => Ok(()),
+                Some(other @ Value::Object(_)) => check_setting(&format!("{path}/*"), other),
+                _ => rule(format!(
+                    "{path} must set additionalProperties to false or a schema"
+                )),
+            }
+        }
+        _ => rule(format!("{path} must declare one type")),
+    }
+}
+
 fn looks_secret(name: &str) -> bool {
-    let name = name.to_ascii_lowercase().replace('-', "_");
+    let name = name.to_ascii_lowercase().replace(['-', '_'], "");
+    let name = name.strip_suffix('s').unwrap_or(&name);
     SECRET_SUFFIXES.iter().any(|s| name.ends_with(s))
 }
 
