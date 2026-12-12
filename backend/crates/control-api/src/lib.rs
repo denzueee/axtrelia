@@ -3,9 +3,11 @@
 pub mod config;
 /// Re-exported so existing call sites keep working; new code may use `shared_infra::db` directly.
 pub use shared_infra::db;
+pub mod access;
 pub mod caller;
 pub mod error;
 pub mod http;
+pub mod input;
 pub mod v1;
 
 pub use http::{AppState, router};
