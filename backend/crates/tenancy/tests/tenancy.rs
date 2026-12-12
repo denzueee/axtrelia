@@ -278,7 +278,7 @@ async fn a_role_cannot_be_bound_to_a_scope_outside_the_organization() {
     let org_a = create_org(&db, &alice, "Org A").await;
     let org_b = create_org(&db, &bob, "Org B").await;
     let mut tx = begin(&db.app, &member_ctx(&bob, org_b)).await.unwrap();
-    let foreign_ws = hierarchy::create_workspace(&mut tx, org_b, "Theirs")
+    let foreign_ws = hierarchy::create_workspace(&mut tx, org_b, "Theirs", by(&bob))
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -308,7 +308,7 @@ async fn a_member_of_one_organization_cannot_read_another_organizations_data() {
     let org_b = create_org(&db, &bob, "Org B").await;
 
     let mut tx = begin(&db.app, &member_ctx(&alice, org_a)).await.unwrap();
-    let ws_a = hierarchy::create_workspace(&mut tx, org_a, "Plant")
+    let ws_a = hierarchy::create_workspace(&mut tx, org_a, "Plant", by(&alice))
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -346,7 +346,7 @@ async fn hierarchy_writes_need_a_tenant_context() {
     let alice = sign_in(&db, "alice").await;
     let org = create_org(&db, &alice, "Acme").await;
     let mut tx = begin(&db.app, &RlsContext::subject("alice")).await.unwrap();
-    let result = hierarchy::create_workspace(&mut tx, org, "Sneaky").await;
+    let result = hierarchy::create_workspace(&mut tx, org, "Sneaky", by(&alice)).await;
     assert!(
         matches!(result, Err(TenancyError::Forbidden)),
         "got {result:?}"
@@ -361,13 +361,13 @@ async fn a_project_cannot_point_at_another_organizations_workspace() {
     let org_a = create_org(&db, &alice, "Org A").await;
     let org_b = create_org(&db, &bob, "Org B").await;
     let mut tx = begin(&db.app, &member_ctx(&alice, org_a)).await.unwrap();
-    let ws_a = hierarchy::create_workspace(&mut tx, org_a, "Plant")
+    let ws_a = hierarchy::create_workspace(&mut tx, org_a, "Plant", by(&alice))
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     let mut tx = begin(&db.app, &member_ctx(&bob, org_b)).await.unwrap();
-    let result = hierarchy::create_project(&mut tx, org_b, ws_a, "Stolen").await;
+    let result = hierarchy::create_project(&mut tx, org_b, ws_a, "Stolen", by(&bob)).await;
     assert!(
         matches!(result, Err(TenancyError::NotFound)),
         "got {result:?}"
@@ -409,13 +409,13 @@ async fn duplicate_names_conflict_and_unknown_roles_are_rejected() {
     let alice = sign_in(&db, "alice").await;
     let org = create_org(&db, &alice, "Acme").await;
     let mut tx = begin(&db.app, &member_ctx(&alice, org)).await.unwrap();
-    hierarchy::create_workspace(&mut tx, org, "Plant")
+    hierarchy::create_workspace(&mut tx, org, "Plant", by(&alice))
         .await
         .unwrap();
     let mut tx2 = begin(&db.app, &member_ctx(&alice, org)).await.unwrap();
     tx.commit().await.unwrap();
     assert!(matches!(
-        hierarchy::create_workspace(&mut tx2, org, "Plant").await,
+        hierarchy::create_workspace(&mut tx2, org, "Plant", by(&alice)).await,
         Err(TenancyError::Conflict)
     ));
 
@@ -439,22 +439,29 @@ async fn a_project_scoped_developer_deploys_to_staging_but_not_production() {
     let org = create_org(&db, &alice, "Acme").await;
 
     let mut tx = begin(&db.app, &member_ctx(&alice, org)).await.unwrap();
-    let ws = hierarchy::create_workspace(&mut tx, org, "Plant")
+    let ws = hierarchy::create_workspace(&mut tx, org, "Plant", by(&alice))
         .await
         .unwrap();
-    let project = hierarchy::create_project(&mut tx, org, ws, "Cooling")
+    let project = hierarchy::create_project(&mut tx, org, ws, "Cooling", by(&alice))
         .await
         .unwrap();
-    let staging =
-        hierarchy::create_environment(&mut tx, org, project, "staging", EnvironmentKind::Staging)
-            .await
-            .unwrap();
+    let staging = hierarchy::create_environment(
+        &mut tx,
+        org,
+        project,
+        "staging",
+        EnvironmentKind::Staging,
+        by(&alice),
+    )
+    .await
+    .unwrap();
     let production = hierarchy::create_environment(
         &mut tx,
         org,
         project,
         "production",
         EnvironmentKind::Production,
+        by(&alice),
     )
     .await
     .unwrap();

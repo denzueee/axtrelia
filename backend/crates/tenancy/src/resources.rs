@@ -74,3 +74,37 @@ pub async fn environment(
         environment: Some((id, kind)),
     })
 }
+
+/// Workspace id, project id, environment id and environment kind.
+type Node = (Uuid, Option<Uuid>, Option<Uuid>, Option<String>);
+
+/// The path of every node below the organization. Used to decide which nodes a user can see:
+/// a grant on a project also makes its workspace listable.
+pub async fn tree(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+) -> Result<Vec<ResourcePath>, TenancyError> {
+    let rows: Vec<Node> = sqlx::query_as(
+        "SELECT w.id, NULL::uuid, NULL::uuid, NULL::text FROM workspaces w
+          WHERE w.organization_id = $1
+         UNION ALL
+         SELECT p.workspace_id, p.id, NULL::uuid, NULL::text FROM projects p
+          WHERE p.organization_id = $1
+         UNION ALL
+         SELECT p.workspace_id, p.id, e.id, e.kind FROM environments e
+           JOIN projects p ON p.organization_id = e.organization_id AND p.id = e.project_id
+          WHERE e.organization_id = $1",
+    )
+    .bind(organization.0)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(workspace, project, environment, kind)| ResourcePath {
+            organization: organization.0,
+            workspace: Some(workspace),
+            project,
+            environment: environment.zip(kind.as_deref().and_then(hierarchy::parse_kind)),
+        })
+        .collect())
+}
