@@ -5,6 +5,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- `ui_schema.show_when` in connector manifests says which fields a form shows for a choice; the REST connector uses it.
 - Mockup of the whole web app: landing page, sign-in, onboarding and every menu screen, with a clickable prototype and a check of its layout and links in CI.
 - Connection endpoints: list, create, read, change, delete, and tests of saved and unsaved settings. Credentials are never returned; storing them needs `secret.manage`.
 - `control-api keygen <id>` prints a master key line for the key file.
