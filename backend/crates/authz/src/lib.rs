@@ -109,6 +109,65 @@ impl Decision {
     }
 }
 
+/// Whether someone holding `grantor` may give (or take away) `role` at `resource` until
+/// `expires_at`. Nobody can hand out more than they hold: every permission of the role must be
+/// covered by one of the grantor's own grants, at least as wide in scope, restriction and
+/// lifetime. This is what stops an organization admin from making an owner.
+pub fn may_grant(
+    grantor: &[Entitlement],
+    role: &roles::Role,
+    resource: &ResourcePath,
+    expires_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> bool {
+    role.permissions.iter().all(|(permission, restriction)| {
+        grantor.iter().any(|held| {
+            held.permission == *permission
+                && held.organization == resource.organization
+                && held.scope.covers(resource)
+                && held.restriction.is_none_or(|r| *restriction == Some(r))
+                && match held.expires_at {
+                    None => true,
+                    Some(end) => end > now && expires_at.is_some_and(|wanted| wanted <= end),
+                }
+        })
+    })
+}
+
+/// Permissions that govern the organization itself. Taking them away from someone needs the
+/// same permissions.
+const GOVERNANCE: [Permission; 2] = [
+    permissions::ORGANIZATION_MANAGE,
+    permissions::SECURITY_POLICY_MANAGE,
+];
+
+/// Whether `grantor` may take `role` away, or switch off a member holding it. Removing access
+/// is deliberately easier than giving it, so an admin can offboard anyone who does not govern
+/// the organization: only the role's [`GOVERNANCE`] permissions must be covered. The owner
+/// role is the exception and needs everything it holds, which keeps owners out of reach of
+/// anyone who is not their equal.
+pub fn may_remove(
+    grantor: &[Entitlement],
+    role: &roles::Role,
+    resource: &ResourcePath,
+    expires_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> bool {
+    if role.name == "organization_owner" {
+        return may_grant(grantor, role, resource, expires_at, now);
+    }
+    let governing = roles::Role {
+        name: role.name,
+        permissions: role
+            .permissions
+            .iter()
+            .filter(|(p, _)| GOVERNANCE.contains(p))
+            .copied()
+            .collect(),
+    };
+    may_grant(grantor, &governing, resource, expires_at, now)
+}
+
 /// Decides one request. The most informative denial is returned when nothing allows it.
 pub fn decide(entitlements: &[Entitlement], request: &Request<'_>) -> Decision {
     let mut best_denial = DenyReason::NoGrant;
@@ -160,6 +219,137 @@ fn most_informative(current: DenyReason, candidate: DenyReason) -> DenyReason {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nobody_can_grant_more_than_they_hold() {
+        let org = Uuid::now_v7();
+        let now = OffsetDateTime::now_utc();
+        let at_org = ResourcePath::organization(org);
+        let held = |name: &str, expires_at| {
+            roles::find(name)
+                .unwrap()
+                .expand(org, GrantScope::Organization(org), expires_at)
+        };
+        let role = |name: &str| roles::find(name).unwrap();
+
+        // The owner can give any default role.
+        let owner = held("organization_owner", None);
+        for any in roles::default_roles() {
+            assert!(may_grant(&owner, &any, &at_org, None, now), "{}", any.name);
+        }
+        // An admin holds organization.manage but still cannot make an owner.
+        let admin = held("organization_admin", None);
+        assert!(may_grant(&admin, &role("viewer"), &at_org, None, now));
+        assert!(may_grant(
+            &admin,
+            &role("organization_admin"),
+            &at_org,
+            None,
+            now
+        ));
+        assert!(!may_grant(
+            &admin,
+            &role("organization_owner"),
+            &at_org,
+            None,
+            now
+        ));
+        // A grant restricted to non-production cannot produce an unrestricted one.
+        let developer = held("integration_developer", None);
+        assert!(may_grant(
+            &developer,
+            &role("integration_developer"),
+            &at_org,
+            None,
+            now
+        ));
+        assert!(!may_grant(
+            &developer,
+            &role("project_admin"),
+            &at_org,
+            None,
+            now
+        ));
+    }
+
+    #[test]
+    fn an_admin_can_offboard_anyone_who_does_not_govern_the_organization() {
+        let org = Uuid::now_v7();
+        let now = OffsetDateTime::now_utc();
+        let at_org = ResourcePath::organization(org);
+        let held = |name: &str| {
+            roles::find(name)
+                .unwrap()
+                .expand(org, GrantScope::Organization(org), None)
+        };
+        let admin = held("organization_admin");
+        let owner = held("organization_owner");
+        for role in roles::default_roles() {
+            let governs = ["organization_owner", "security_administrator"].contains(&role.name);
+            assert_eq!(
+                may_remove(&admin, &role, &at_org, None, now),
+                !governs,
+                "{}",
+                role.name
+            );
+            assert!(
+                may_remove(&owner, &role, &at_org, None, now),
+                "{}",
+                role.name
+            );
+        }
+    }
+
+    #[test]
+    fn a_temporary_grant_cannot_outlive_itself() {
+        let org = Uuid::now_v7();
+        let now = OffsetDateTime::now_utc();
+        let at_org = ResourcePath::organization(org);
+        let end = now + time::Duration::hours(1);
+        let owner = roles::find("organization_owner").unwrap().expand(
+            org,
+            GrantScope::Organization(org),
+            Some(end),
+        );
+        let viewer = roles::find("viewer").unwrap();
+        assert!(may_grant(&owner, &viewer, &at_org, Some(end), now));
+        assert!(!may_grant(&owner, &viewer, &at_org, None, now));
+        let longer = Some(end + time::Duration::seconds(1));
+        assert!(!may_grant(&owner, &viewer, &at_org, longer, now));
+        // Once expired it grants nothing at all.
+        assert!(!may_grant(&owner, &viewer, &at_org, Some(end), end));
+    }
+
+    #[test]
+    fn a_grant_does_not_reach_outside_its_scope_or_organization() {
+        let org = Uuid::now_v7();
+        let now = OffsetDateTime::now_utc();
+        let project = Uuid::now_v7();
+        let admin =
+            roles::find("project_admin")
+                .unwrap()
+                .expand(org, GrantScope::Project(project), None);
+        let viewer = roles::find("viewer").unwrap();
+        let inside = ResourcePath {
+            organization: org,
+            workspace: Some(Uuid::now_v7()),
+            project: Some(project),
+            environment: None,
+        };
+        assert!(may_grant(&admin, &viewer, &inside, None, now));
+        assert!(!may_grant(
+            &admin,
+            &viewer,
+            &ResourcePath::organization(org),
+            None,
+            now
+        ));
+        let elsewhere = ResourcePath {
+            organization: Uuid::now_v7(),
+            ..inside
+        };
+        assert!(!may_grant(&admin, &viewer, &elsewhere, None, now));
+    }
+
     use super::*;
     use crate::permissions::*;
     use time::Duration;

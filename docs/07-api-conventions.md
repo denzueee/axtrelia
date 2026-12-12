@@ -5,7 +5,7 @@ Illustrative contracts. The OpenAPI file generated from the code becomes the sou
 ## Basics
 
 - Base path `/api/v1`. Breaking change means a new major version; additive changes stay in v1.
-- JSON, `snake_case` fields, RFC 3339 timestamps in UTC, prefixed string IDs: a type prefix and 32 hex digits (`org_`, `usr_`, `mbr_`, `wsp_`, `prj_`, `env_`). An id of the wrong shape or type is `404`.
+- JSON, `snake_case` fields, RFC 3339 timestamps in UTC, prefixed string IDs: a type prefix and 32 hex digits (`org_`, `usr_`, `mbr_`, `rb_`, `wsp_`, `prj_`, `env_`). An id of the wrong shape or type is `404`.
 - Auth: OIDC access token for users (`Authorization: Bearer`), API key or client credentials for service accounts (not built yet). Tenant comes from the credential (see 04). A `401` carries `WWW-Authenticate: Bearer` and never says why the token was refused.
 - Every response carries `request_id`, also sent as `X-Request-Id`.
 - Mutations accept `Idempotency-Key`; the server stores the result for a retention window and replays it.
@@ -48,7 +48,8 @@ Codes are stable strings, upper snake case, listed in the OpenAPI document. Erro
 | Org structure (built) | `POST /organizations` | authenticated |
 | Org structure (built) | `GET /organizations/{org}`, `GET .../workspaces`, `GET .../workspaces/{ws}/projects`, `GET /organizations/{org}/projects/{project}/environments` | member; lists hold only what the caller can see |
 | Org structure (built) | `POST .../workspaces`, `POST .../workspaces/{ws}/projects`, `POST .../projects/{project}/environments` | `workspace.create`, `project.create`, `project.manage` |
-| Members and roles | `POST /organizations/{id}/invitations`, `PUT /role-bindings` | `organization.manage` |
+| Members and roles (built) | `GET`, `POST /organizations/{org}/members`, `POST .../members/{member}/status`, `POST .../members/{member}/role-bindings`, `DELETE .../role-bindings/{binding}` | `organization.manage`, within the limits in 04. A grant always names `scope_type` (and `scope_id` below the organization) and refuses unknown fields |
+| Invitations | `POST /organizations/{org}/invitations` | `organization.manage` |
 | Catalogue | `GET /connectors` | `organization.view` |
 | Catalogue | `POST /connector-installs` | `organization.manage` |
 | Connections | `POST /projects/{id}/connections`, `POST /connections/{id}/test`, `POST /projects/{id}/connections/test` (settings in the body, nothing stored) | `connection.create`, `connection.test` |

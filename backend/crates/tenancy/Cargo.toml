@@ -21,4 +21,4 @@ uuid = { version = "1.29.3", features = ["v7"] }
 [dev-dependencies]
 shared-infra = { version = "0.1.0", path = "../shared-infra" }
 test-support = { version = "0.1.0", path = "../test-support" }
-tokio = { version = "1.54", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "time"] }

@@ -5,6 +5,7 @@
 //! row-level-security context (see `shared_infra::db::begin`). Nothing here trusts a caller
 //! supplied organization: rows outside the context are invisible to the database.
 
+pub mod administration;
 pub mod entitlements;
 pub mod error;
 pub mod hierarchy;

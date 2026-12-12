@@ -7,6 +7,7 @@ use authz::permissions::*;
 use authz::{Decision, DenyReason, EnvironmentKind, GrantScope, Request};
 use shared_infra::db::{RlsContext, begin};
 use shared_kernel::{OrganizationId, TenantContext, UserId};
+use tenancy::administration::{self, Admin};
 use tenancy::memberships::MembershipStatus;
 use tenancy::memberships::RoleBinding;
 use tenancy::users::User;
@@ -552,4 +553,79 @@ async fn expired_bindings_and_suspended_members_grant_nothing() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn two_owners_suspending_each_other_cannot_both_succeed() {
+    let db = TestDb::start().await;
+    let alice = sign_in(&db, "alice").await;
+    let olga = sign_in(&db, "olga").await;
+    let org = create_org(&db, &alice, "Acme").await;
+    let mut tx = begin(&db.app, &member_ctx(&alice, org)).await.unwrap();
+    let alice_membership = memberships::for_user(&mut tx, alice.id).await.unwrap()[0].id;
+    let olga_membership = memberships::add(&mut tx, org, olga.id, by(&alice))
+        .await
+        .unwrap();
+    memberships::bind_role(
+        &mut tx,
+        org,
+        binding(
+            olga_membership,
+            "organization_owner",
+            GrantScope::Organization(org.0),
+        ),
+        by(&alice),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // Alice suspends Olga and keeps the transaction open.
+    let mut first = begin(&db.app, &member_ctx(&alice, org)).await.unwrap();
+    let as_alice = Admin {
+        organization: org,
+        actor: by(&alice),
+    };
+    administration::set_status(
+        &mut first,
+        as_alice,
+        olga_membership,
+        MembershipStatus::Suspended,
+    )
+    .await
+    .unwrap();
+
+    // Olga tries to suspend Alice at the same time. She has to wait for Alice's change, and
+    // then finds that she no longer holds anything.
+    let app = db.app.clone();
+    let olga_ctx = member_ctx(&olga, org);
+    let olga_id = olga.id;
+    let second = tokio::spawn(async move {
+        let mut tx = begin(&app, &olga_ctx).await.unwrap();
+        let as_olga = Admin {
+            organization: org,
+            actor: Actor {
+                user: olga_id,
+                request_id: None,
+            },
+        };
+        administration::set_status(
+            &mut tx,
+            as_olga,
+            alice_membership,
+            MembershipStatus::Suspended,
+        )
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(!second.is_finished(), "the second change must wait");
+    first.commit().await.unwrap();
+
+    let outcome = second.await.unwrap();
+    assert!(
+        matches!(outcome, Err(TenancyError::Forbidden)),
+        "got {outcome:?}"
+    );
+    assert!(prove_membership(&db, &alice, org).await.is_some());
+    assert!(prove_membership(&db, &olga, org).await.is_none());
 }

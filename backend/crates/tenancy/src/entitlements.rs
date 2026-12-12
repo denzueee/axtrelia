@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::TenancyError;
 
-fn scope(scope_type: &str, id: Uuid) -> Option<GrantScope> {
+pub(crate) fn scope(scope_type: &str, id: Uuid) -> Option<GrantScope> {
     match scope_type {
         "organization" => Some(GrantScope::Organization(id)),
         "workspace" => Some(GrantScope::Workspace(id)),

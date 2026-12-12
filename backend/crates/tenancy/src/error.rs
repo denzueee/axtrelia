@@ -5,7 +5,7 @@ pub enum TenancyError {
     /// Missing, or hidden by row-level security. The two are deliberately indistinguishable.
     #[error("not found")]
     NotFound,
-    #[error("a record with this name already exists")]
+    #[error("the record already exists")]
     Conflict,
     /// The database refused a write the caller was not entitled to make.
     #[error("operation not permitted")]

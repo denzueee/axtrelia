@@ -10,7 +10,9 @@ use http_body_util::BodyExt;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use shared_infra::db::{RlsContext, begin};
-use shared_kernel::{MembershipId, OrganizationId, ProjectId, TenantContext, UserId, WorkspaceId};
+use shared_kernel::{
+    MembershipId, OrganizationId, ProjectId, RoleBindingId, TenantContext, UserId, WorkspaceId,
+};
 use tenancy::memberships::{self, MembershipStatus, RoleBinding};
 use tenancy::{Actor, users};
 use test_support::TestDb;
@@ -58,6 +60,7 @@ impl Api {
         let mut request = match verb {
             Verb::Get => self.client.get(url),
             Verb::Post => self.client.post(url),
+            Verb::Delete => self.client.delete(url),
         };
         if let Some(subject) = subject {
             request = request.bearer_auth(self.idp.token(subject, subject));
@@ -166,25 +169,66 @@ fn endpoints() -> Vec<Endpoint> {
         .to_vec()
 }
 
-fn fill(path: &str, tenant: &Tenant) -> String {
-    let filled = path
-        .replace("{org}", &tenant.org)
-        .replace("{ws}", &tenant.ws)
-        .replace("{project}", &tenant.project);
-    assert!(
-        !filled.contains('{'),
-        "teach the test the placeholder in {path}"
-    );
-    filled
+/// Real ids for the member routes: a member, one of its bindings and a user to add.
+struct Targets {
+    member: String,
+    binding: String,
+    new_user: String,
 }
 
-/// A body every current POST endpoint accepts.
-fn any_body() -> Value {
-    json!({ "name": "Generated", "kind": "staging" })
-}
+impl Targets {
+    async fn prepare(api: &Api, owner: &Tenant) -> Targets {
+        let member = api
+            .member(
+                "owner",
+                owner,
+                "target",
+                Some(("viewer", org_scope(owner), None)),
+            )
+            .await;
+        let binding: uuid::Uuid =
+            sqlx::query_scalar("SELECT id FROM role_bindings WHERE membership_id = $1")
+                .bind(member.0)
+                .fetch_one(&api.db.admin)
+                .await
+                .unwrap();
+        Targets {
+            member: member.public(),
+            binding: RoleBindingId(binding).public(),
+            new_user: api.user("newcomer").await.public(),
+        }
+    }
 
-fn body_for(verb: Verb) -> Option<Value> {
-    (verb == Verb::Post).then(any_body)
+    fn fill(&self, path: &str, tenant: &Tenant) -> String {
+        let filled = path
+            .replace("{org}", &tenant.org)
+            .replace("{ws}", &tenant.ws)
+            .replace("{project}", &tenant.project)
+            .replace("{member}", &self.member)
+            .replace("{binding}", &self.binding);
+        assert!(
+            !filled.contains('{'),
+            "teach the test the placeholder in {path}"
+        );
+        filled
+    }
+
+    /// A body every current POST endpoint accepts. Role bindings refuse unknown fields, so
+    /// that route gets its own.
+    fn body(&self, endpoint: &Endpoint) -> Option<Value> {
+        (endpoint.verb == Verb::Post).then(|| {
+            if endpoint.path.ends_with("/role-bindings") {
+                json!({ "role": "viewer", "scope_type": "organization" })
+            } else {
+                json!({
+                    "name": "Generated",
+                    "kind": "staging",
+                    "user_id": self.new_user,
+                    "status": "active",
+                })
+            }
+        })
+    }
 }
 
 #[tokio::test]
@@ -201,14 +245,15 @@ async fn every_declared_endpoint_enforces_its_declaration() {
     )
     .await;
     api.tenant("stranger").await;
+    let targets = Targets::prepare(&api, &owner).await;
 
     let endpoints = endpoints();
-    assert!(endpoints.len() >= 9, "endpoint table is missing entries");
+    assert!(endpoints.len() >= 14, "endpoint table is missing entries");
     for endpoint in &endpoints {
-        let path = fill(endpoint.path, &owner);
+        let path = targets.fill(endpoint.path, &owner);
         let label = format!("{:?} {}", endpoint.verb, endpoint.path);
         let call = async |subject: Option<&str>| {
-            api.send(endpoint.verb, &path, subject, body_for(endpoint.verb))
+            api.send(endpoint.verb, &path, subject, targets.body(endpoint))
                 .await
                 .0
         };
@@ -600,4 +645,337 @@ async fn unreadable_requests_get_the_standard_error_envelope() {
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let error: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(error["error"]["code"], "PAYLOAD_TOO_LARGE");
+}
+
+/// Returns the membership id of a user added through the API.
+async fn add_member(api: &Api, owner: &str, t: &Tenant, subject: &str) -> String {
+    let user = api.user(subject).await.public();
+    api.create(
+        owner,
+        &format!("/organizations/{}/members", t.org),
+        json!({ "user_id": user }),
+    )
+    .await
+}
+
+fn bindings_path(t: &Tenant, member: &str) -> String {
+    format!("/organizations/{}/members/{member}/role-bindings", t.org)
+}
+
+async fn membership_of(api: &Api, t: &Tenant, display_name: &str) -> Value {
+    let (status, body) = api
+        .get("ada", &format!("/organizations/{}/members", t.org))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["display_name"] == display_name)
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn an_owner_adds_a_member_grants_a_role_and_takes_it_back() {
+    let api = Api::start().await;
+    let t = api.tenant("ada").await;
+    let bob = add_member(&api, "ada", &t, "bob").await;
+    let organization = format!("/organizations/{}", t.org);
+    // Added, but holding nothing yet.
+    assert_eq!(api.get("bob", &organization).await.0, StatusCode::NOT_FOUND);
+
+    let expires = OffsetDateTime::now_utc() + Duration::days(1);
+    let expires = expires
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let (status, granted) = api
+        .post(
+            "ada",
+            &bindings_path(&t, &bob),
+            json!({
+                "role": "viewer",
+                "scope_type": "project",
+                "scope_id": t.project,
+                "expires_at": expires,
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{granted}");
+    assert_eq!(granted["data"]["scope_type"], "project");
+    assert_eq!(granted["data"]["scope_id"], t.project);
+    assert_eq!(api.get("bob", &organization).await.0, StatusCode::OK);
+
+    let listed = membership_of(&api, &t, "bob").await;
+    assert_eq!(listed["id"], bob);
+    assert_eq!(listed["status"], "active");
+    assert_eq!(listed["role_bindings"][0]["id"], granted["data"]["id"]);
+
+    let binding = granted["data"]["id"].as_str().unwrap();
+    let (status, body) = api
+        .send(
+            Verb::Delete,
+            &format!("{}/{binding}", bindings_path(&t, &bob)),
+            Some("ada"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(api.get("bob", &organization).await.0, StatusCode::NOT_FOUND);
+
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_log WHERE action IN ('role.bind', 'role.unbind')
+          AND detail->>'role' = 'viewer' ORDER BY action",
+    )
+    .fetch_all(&api.db.admin)
+    .await
+    .unwrap();
+    assert_eq!(actions, ["role.bind", "role.unbind"]);
+}
+
+#[tokio::test]
+async fn an_admin_cannot_make_remove_or_suspend_an_owner() {
+    let api = Api::start().await;
+    let t = api.tenant("ada").await;
+    let admin = add_member(&api, "ada", &t, "adam").await;
+    api.create(
+        "ada",
+        &bindings_path(&t, &admin),
+        json!({ "role": "organization_admin", "scope_type": "organization" }),
+    )
+    .await;
+    let carol = add_member(&api, "adam", &t, "carol").await;
+    // Within its own access the admin may act.
+    api.create(
+        "adam",
+        &bindings_path(&t, &carol),
+        json!({ "role": "viewer", "scope_type": "organization" }),
+    )
+    .await;
+
+    let owner = membership_of(&api, &t, "ada").await;
+    let owner_id = owner["id"].as_str().unwrap();
+    let owner_binding = owner["role_bindings"][0]["id"].as_str().unwrap();
+    let status_path = format!("/organizations/{}/members/{owner_id}/status", t.org);
+
+    for (verb, path, body) in [
+        // Making an owner.
+        (
+            Verb::Post,
+            bindings_path(&t, &carol),
+            Some(json!({ "role": "organization_owner", "scope_type": "organization" })),
+        ),
+        // Removing the owner's role, or locking the owner out.
+        (
+            Verb::Delete,
+            format!("{}/{owner_binding}", bindings_path(&t, owner_id)),
+            None,
+        ),
+        (
+            Verb::Post,
+            status_path,
+            Some(json!({ "status": "suspended" })),
+        ),
+    ] {
+        let (status, response) = api.send(verb, &path, Some("adam"), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {response}");
+    }
+
+    assert_eq!(membership_of(&api, &t, "ada").await, owner);
+    let refused: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log
+          WHERE action = 'authorization.denied' AND detail->>'reason' = 'BeyondOwnAccess'",
+    )
+    .fetch_one(&api.db.admin)
+    .await
+    .unwrap();
+    assert_eq!(refused, 3);
+}
+
+#[tokio::test]
+async fn nobody_changes_their_own_access() {
+    let api = Api::start().await;
+    let t = api.tenant("ada").await;
+    let me = membership_of(&api, &t, "ada").await;
+    let id = me["id"].as_str().unwrap();
+    let binding = me["role_bindings"][0]["id"].as_str().unwrap();
+    for (verb, path, body) in [
+        (
+            Verb::Post,
+            bindings_path(&t, id),
+            Some(json!({ "role": "viewer", "scope_type": "organization" })),
+        ),
+        (
+            Verb::Delete,
+            format!("{}/{binding}", bindings_path(&t, id)),
+            None,
+        ),
+        (
+            Verb::Post,
+            format!("/organizations/{}/members/{id}/status", t.org),
+            Some(json!({ "status": "suspended" })),
+        ),
+    ] {
+        let (status, _) = api.send(verb, &path, Some("ada"), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+    }
+    assert_eq!(membership_of(&api, &t, "ada").await, me);
+}
+
+#[tokio::test]
+async fn member_requests_cannot_reach_into_another_organization() {
+    let api = Api::start().await;
+    let a = api.tenant("ada").await;
+    let b = api.tenant("bob").await;
+    let carol = add_member(&api, "ada", &a, "carol").await;
+    let theirs = add_member(&api, "bob", &b, "dan").await;
+
+    // Another organization's member under my path, and another organization's scope.
+    for (path, body) in [
+        (
+            bindings_path(&a, &theirs),
+            json!({ "role": "viewer", "scope_type": "organization" }),
+        ),
+        (
+            format!("/organizations/{}/members/{theirs}/status", a.org),
+            json!({ "status": "suspended" }),
+        ),
+        (
+            bindings_path(&a, &carol),
+            json!({ "role": "viewer", "scope_type": "workspace", "scope_id": b.ws }),
+        ),
+        (
+            bindings_path(&a, &carol),
+            json!({ "role": "viewer", "scope_type": "project", "scope_id": b.project }),
+        ),
+    ] {
+        let (status, response) = api.post("ada", &path, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {response}");
+    }
+}
+
+#[tokio::test]
+async fn member_input_is_checked() {
+    let api = Api::start().await;
+    let t = api.tenant("ada").await;
+    let members = format!("/organizations/{}/members", t.org);
+    let bob = add_member(&api, "ada", &t, "bob").await;
+    let bob_user = api.user("bob").await.public();
+
+    let (status, _) = api
+        .post("ada", &members, json!({ "user_id": bob_user }))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let unknown = UserId::new().public();
+    let (status, _) = api
+        .post("ada", &members, json!({ "user_id": unknown }))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    for (path, body) in [
+        (members.clone(), json!({ "user_id": "someone" })),
+        (
+            bindings_path(&t, &bob),
+            json!({ "role": "root", "scope_type": "organization" }),
+        ),
+        // No scope: it must never default to the whole organization.
+        (bindings_path(&t, &bob), json!({ "role": "viewer" })),
+        // A misspelled field must not be ignored.
+        (
+            bindings_path(&t, &bob),
+            json!({ "role": "viewer", "scope_type": "organization", "projectId": t.project }),
+        ),
+        (
+            bindings_path(&t, &bob),
+            json!({ "role": "viewer", "scope_type": "project" }),
+        ),
+        (
+            bindings_path(&t, &bob),
+            json!({ "role": "viewer", "scope_type": "project", "scope_id": t.ws }),
+        ),
+        (
+            bindings_path(&t, &bob),
+            json!({ "role": "viewer", "scope_type": "galaxy" }),
+        ),
+        // In range as written, out of range in UTC.
+        (
+            bindings_path(&t, &bob),
+            json!({
+                "role": "viewer",
+                "scope_type": "organization",
+                "expires_at": "9999-12-31T23:00:00-05:00",
+            }),
+        ),
+        (
+            bindings_path(&t, &bob),
+            json!({ "role": "viewer", "scope_type": "organization", "expires_at": "2001-01-01T00:00:00Z" }),
+        ),
+        (
+            bindings_path(&t, &bob),
+            json!({ "role": "viewer", "scope_type": "organization", "expires_at": "tomorrow" }),
+        ),
+        (
+            format!("{members}/{bob}/status"),
+            json!({ "status": "deleted" }),
+        ),
+    ] {
+        let (status, response) = api.post("ada", &path, body.clone()).await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{body}: {response}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_admin_can_offboard_a_developer_but_not_a_security_administrator() {
+    let api = Api::start().await;
+    let t = api.tenant("ada").await;
+    let admin = add_member(&api, "ada", &t, "adam").await;
+    let developer = add_member(&api, "ada", &t, "dev").await;
+    let security = add_member(&api, "ada", &t, "sec").await;
+    for (member, role) in [
+        (&admin, "organization_admin"),
+        (&developer, "integration_developer"),
+        (&security, "security_administrator"),
+    ] {
+        api.create(
+            "ada",
+            &bindings_path(&t, member),
+            json!({ "role": role, "scope_type": "organization" }),
+        )
+        .await;
+    }
+    let suspend = json!({ "status": "suspended" });
+    let status = |member: &str| format!("/organizations/{}/members/{member}/status", t.org);
+    let (code, body) = api.post("adam", &status(&developer), suspend.clone()).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let (code, _) = api.post("adam", &status(&security), suspend).await;
+    assert_eq!(code, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_granted_expiry_is_answered_in_utc_exactly_as_stored() {
+    let api = Api::start().await;
+    let t = api.tenant("ada").await;
+    let bob = add_member(&api, "ada", &t, "bob").await;
+    let (status, granted) = api
+        .post(
+            "ada",
+            &bindings_path(&t, &bob),
+            json!({
+                "role": "viewer",
+                "scope_type": "organization",
+                "expires_at": "2099-01-01T07:00:00.123456789+07:00",
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{granted}");
+    assert_eq!(granted["data"]["expires_at"], "2099-01-01T00:00:00.123456Z");
+    let listed = membership_of(&api, &t, "bob").await;
+    assert_eq!(
+        listed["role_bindings"][0]["expires_at"],
+        granted["data"]["expires_at"]
+    );
 }
