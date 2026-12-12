@@ -6,7 +6,7 @@ export default defineConfig({
   // The steps build on each other, against one database.
   workers: 1,
   // One long journey, with an accessibility scan of every screen on the way.
-  timeout: 120_000,
+  timeout: 240_000,
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: { baseURL: "http://127.0.0.1:20081", trace: "retain-on-failure" },

@@ -38,6 +38,8 @@ struct Targets {
     connection: String,
     asset: String,
     point: String,
+    workflow: String,
+    execution: String,
 }
 
 impl Targets {
@@ -97,11 +99,34 @@ impl Targets {
                 }),
             )
             .await;
+        let workflow = api
+            .create(
+                "owner",
+                &format!(
+                    "/organizations/{}/projects/{}/workflows",
+                    owner.org, owner.project
+                ),
+                json!({ "name": "Target", "definition": trivial() }),
+            )
+            .await;
+        let (_, started) = api
+            .post(
+                "owner",
+                &format!("{in_environment}/workflows/{workflow}/run"),
+                json!({}),
+            )
+            .await;
+        let execution = started["data"]["execution"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         Targets {
             environment,
             connection,
             asset,
             point,
+            workflow,
+            execution,
             member: member.public(),
             binding: RoleBindingId(binding).public(),
             new_user: api.user("newcomer").await.public(),
@@ -117,6 +142,8 @@ impl Targets {
             .replace("{connection}", &self.connection)
             .replace("{asset}", &self.asset)
             .replace("{point}", &self.point)
+            .replace("{workflow}", &self.workflow)
+            .replace("{execution}", &self.execution)
             .replace("{member}", &self.member)
             .replace("{binding}", &self.binding);
         assert!(
@@ -146,9 +173,15 @@ impl Targets {
                 "connection_id": self.connection,
                 "operation": "get",
                 "input": { "path": "/generated" },
+                "definition": trivial(),
             })),
         }
     }
+}
+
+/// A workflow that needs nothing outside to finish.
+fn trivial() -> Value {
+    json!({ "start": "only", "nodes": { "only": { "type": "map", "output": { "ok": true } } } })
 }
 
 /// Settings that are valid and lead nowhere, so a generated connection test ends quickly.
@@ -174,7 +207,7 @@ async fn every_declared_endpoint_enforces_its_declaration() {
 
     let endpoints = endpoints();
     let viewer = authz::roles::find("viewer").unwrap();
-    assert!(endpoints.len() >= 29, "endpoint table is missing entries");
+    assert!(endpoints.len() >= 37, "endpoint table is missing entries");
     for endpoint in &endpoints {
         let path = targets.fill(endpoint.path, &owner);
         let label = format!("{:?} {}", endpoint.verb, endpoint.path);

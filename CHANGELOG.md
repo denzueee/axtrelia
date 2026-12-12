@@ -4,6 +4,18 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
+Milestone M5: workflows and runs.
+
+### Added
+- `workflows` crate: workflow definitions (read a data point, condition, map, call) checked before they are stored; the canonical telemetry event; and a durable engine that keeps every step in PostgreSQL, picks up a run whose worker died, retries with a stable idempotency key and makes a delivery that arrives twice one run.
+- API: workflows and runs. A workflow is saved only if it can run, and every reason it cannot comes back against the place in the definition. A run is started with an optional idempotency key, executes in the background, calls a write operation once with a stable key, and is picked up again after a restart. Calls made by a run are audited.
+- `workflow.view`, held by every role that can see a project.
+- Web app: Workflows (each one's steps in order, the definition beside its flow, start a run) and Runs (the list, and one run with every step's input, output and error).
+- Definitions name assets, data points and connections instead of pointing at ids, so one workflow runs in every environment of the project.
+- Migration `0005`: `workflows`, `executions` and `execution_steps`, with row-level security and a read-only dispatcher scope for finding unfinished runs.
+
 ## [0.5.0] - 2026-12-12
 
 Milestone M4: Modbus TCP and the device registry.
@@ -83,7 +95,8 @@ Milestone M1: tenancy and access control.
 - CI: format, clippy, tests (unit, integration on PostgreSQL in Docker, end-to-end) and a `cargo-deny` supply-chain check.
 - Local development database and role setup (`compose.yaml`, `infra/`).
 
-[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/denzueee/axtrelia/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/denzueee/axtrelia/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/denzueee/axtrelia/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/denzueee/axtrelia/compare/v0.2.0...v0.3.0

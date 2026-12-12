@@ -2,6 +2,7 @@
 import { type Api, ApiError } from "./lib/api.ts";
 import type { Connection, Manifest, TestResult } from "./lib/connections.ts";
 import type { Asset, DataPoint, Reading } from "./lib/devices.ts";
+import { type ExecutionDetail, type Workflow, outline } from "./lib/workflows.ts";
 import type { Environment, Organization, Project, Workspace } from "./lib/tenant.ts";
 
 // The real manifest, so the form is tested against what the server sends.
@@ -20,6 +21,8 @@ export interface FakeData {
   manifests: Manifest[];
   assets: Asset[];
   dataPoints: DataPoint[];
+  workflows: (Workflow & { project: string })[];
+  executions: (ExecutionDetail & { environment: string })[];
 }
 
 export interface Call {
@@ -49,6 +52,8 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     connections: [],
     assets: [],
     dataPoints: [],
+    workflows: [],
+    executions: [],
     ...structuredClone(initial),
     manifests: initial.manifests ?? [rest],
   };
@@ -72,6 +77,111 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     latency_ms: 7,
     read_at: "2026-01-01T00:00:00Z",
   };
+
+  let outcome: "running" | "succeeded" | "failed" = "succeeded";
+
+  /** Workflows of a project, and what the server says about a definition that cannot run. */
+  function workflowsOf(
+    project: string,
+    method: string,
+    rest: string[],
+    input: Record<string, unknown>,
+  ) {
+    const [id] = rest;
+    const definition = input.definition as Workflow["definition"] | undefined;
+    if (definition && !(definition.start in (definition.nodes ?? {}))) {
+      throw new ApiError(
+        422,
+        "VALIDATION_FAILED",
+        "Some values are not valid.",
+        [{ field: "definition/start", issue: "no_such_node" }],
+        "req_test",
+      );
+    }
+    const mine = data.workflows.filter((w) => w.project === project);
+    if (!id) {
+      if (method === "GET") return mine;
+      if (mine.some((w) => w.name === input.name)) {
+        throw new ApiError(409, "CONFLICT", "That name is already used.", [], "req_test");
+      }
+      const created = {
+        description: "",
+        ...input,
+        id: `wfl_${data.workflows.length + 1}`,
+        project_id: project,
+        project,
+      } as Workflow & { project: string };
+      data.workflows.push(created);
+      return created;
+    }
+    // Like the server: lists only for the collection, one by id for reading.
+    const found = mine.find((w) => w.id === id) ?? fail();
+    if (method === "DELETE") {
+      data.workflows.splice(data.workflows.indexOf(found), 1);
+      // As on the server, a workflow takes its runs with it.
+      data.executions = data.executions.filter((e) => e.workflow_id !== id);
+      return undefined;
+    }
+    if (method === "PATCH") Object.assign(found, input);
+    return found;
+  }
+
+  /** Runs and the executions list of an environment. */
+  function runsOf(
+    environment: string,
+    method: string,
+    parts: string[],
+    input: Record<string, unknown>,
+  ) {
+    const [collection, id, action] = parts;
+    const mine = data.executions.filter((e) => e.environment === environment);
+    if (collection === "executions") {
+      if (!id) return mine;
+      return mine.find((e) => e.id === id) ?? fail();
+    }
+    // workflows/{id}/run
+    const workflow = data.workflows.find((w) => w.id === id) ?? fail();
+    if (action !== "run" || method !== "POST") throw notFound();
+    const key = (input.idempotency_key as string | undefined) ?? null;
+    const same = key ? mine.find((e) => e.idempotency_key === key && e.workflow_id === id) : null;
+    if (same) return { execution: same, created: false };
+    const failed = outcome === "failed";
+    const steps = outline(workflow.definition).map((row, index, all) => ({
+      node: row.id,
+      status:
+        outcome === "running"
+          ? ("running" as const)
+          : failed && index === all.length - 1
+            ? ("failed" as const)
+            : ("succeeded" as const),
+      attempt: 1,
+      input: row.kind === "Call" ? { method: "POST" } : null,
+      output: row.kind === "Call" ? { status: 201 } : { value: 24.5 },
+      error:
+        failed && index === all.length - 1
+          ? { class: "authorization", message: "the connection does not allow writes" }
+          : null,
+      started_at: "2026-01-01T00:00:00Z",
+      finished_at: "2026-01-01T00:00:01Z",
+    }));
+    const created = {
+      id: `exe_${data.executions.length + 1}`,
+      environment_id: environment,
+      environment,
+      workflow_id: id!,
+      status: outcome,
+      input: (input.input as Record<string, unknown>) ?? {},
+      idempotency_key: key,
+      error: failed
+        ? { class: "authorization", message: "the connection does not allow writes" }
+        : null,
+      started_at: "2026-01-01T00:00:00Z",
+      finished_at: outcome === "running" ? null : "2026-01-01T00:00:02Z",
+      steps,
+    };
+    data.executions.unshift(created);
+    return { execution: created, created: true };
+  }
 
   /** Assets and data points: the two collections the device registry adds. */
   function registry(
@@ -164,6 +274,7 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
       return created;
     }
     const project = parts[3]!;
+    if (parts[4] === "workflows") return workflowsOf(project, method, parts.slice(5), input);
     if (parts.length === 5) {
       if (method === "GET") return data.environments.filter((e) => e.project_id === project);
       const created = {
@@ -176,6 +287,9 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     }
     const environment = parts[5]!;
     const collection = parts[6];
+    if (collection === "workflows" || collection === "executions") {
+      return runsOf(environment, method, parts.slice(6), input);
+    }
     if (collection === "assets" || collection === "data-points") {
       return registry(collection, method, environment, parts.slice(7), input);
     }
@@ -243,6 +357,10 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     /** What the next readings answer. */
     answerReadings(next: Reading) {
       reading = next;
+    },
+    /** How the next runs end. */
+    answerRuns(next: "running" | "succeeded" | "failed") {
+      outcome = next;
     },
   };
 }

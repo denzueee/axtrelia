@@ -15,6 +15,7 @@ use shared_kernel::{AppError, prefixed_id};
 use sqlx::PgPool;
 
 use crate::error::{ApiError, REQUEST_ID, ok};
+use crate::workflow_runner::ApiRunner;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -29,6 +30,8 @@ pub struct AppState {
     pub private_egress: bool,
     /// Upper bound for the readiness probe, so it answers even when the database hangs.
     pub ready_timeout: Duration,
+    /// Leases and retries of workflow runs.
+    pub workflow_policy: workflows::Policy,
 }
 
 impl AppState {
@@ -40,7 +43,44 @@ impl AppState {
             keyring: None,
             private_egress: false,
             ready_timeout: Duration::from_secs(2),
+            workflow_policy: workflows::Policy::default(),
         }
+    }
+
+    /// The engine that starts and drives runs. It holds no state of its own, so one is made
+    /// whenever it is needed.
+    pub fn engine(&self) -> workflows::Engine<ApiRunner> {
+        workflows::Engine::new(
+            self.pool.clone(),
+            ApiRunner {
+                pool: self.pool.clone(),
+                connectors: Arc::clone(&self.connectors),
+                keyring: self.keyring.clone(),
+                private_egress: self.private_egress,
+            },
+            self.workflow_policy,
+        )
+    }
+
+    /// Looks for runs whose worker stopped, now and then, for as long as the service lives.
+    /// A run that was cut off by a restart goes on where it stopped.
+    pub fn spawn_recovery(&self, every: Duration) -> tokio::task::JoinHandle<()> {
+        let state = self.clone();
+        tokio::spawn(async move {
+            loop {
+                match state.engine().recover(50).await {
+                    Ok(found) => {
+                        for (id, result) in found {
+                            if let Err(error) = result {
+                                tracing::warn!(execution = %id.public(), %error, "a run could not be resumed");
+                            }
+                        }
+                    }
+                    Err(error) => tracing::warn!(%error, "looking for unfinished runs failed"),
+                }
+                tokio::time::sleep(every).await;
+            }
+        })
     }
 
     pub fn with_connectors(mut self, connectors: Vec<Arc<dyn Connector>>) -> Self {
@@ -55,6 +95,11 @@ impl AppState {
 
     pub fn with_private_egress(mut self, allowed: bool) -> Self {
         self.private_egress = allowed;
+        self
+    }
+
+    pub fn with_workflow_policy(mut self, policy: workflows::Policy) -> Self {
+        self.workflow_policy = policy;
         self
     }
 

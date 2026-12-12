@@ -598,6 +598,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "workflows",
  "zeroize",
 ]
 
@@ -4499,6 +4500,25 @@ dependencies = [
  "group",
  "hybrid-array",
  "primefield",
+]
+
+[[package]]
+name = "workflows"
+version = "0.1.0"
+dependencies = [
+ "audit",
+ "authz",
+ "serde",
+ "serde_json",
+ "shared-infra",
+ "shared-kernel",
+ "sqlx",
+ "tenancy",
+ "test-support",
+ "thiserror",
+ "time",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

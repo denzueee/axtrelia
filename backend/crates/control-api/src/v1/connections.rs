@@ -91,7 +91,7 @@ pub(super) fn keyring(state: &AppState) -> Result<&Keyring, ApiError> {
         .ok_or_else(|| ApiError(AppError::Unavailable("no key file is configured".into())))
 }
 
-pub(super) fn to_secrets<'a>(values: impl Iterator<Item = (&'a str, &'a str)>) -> Secrets {
+pub(crate) fn to_secrets<'a>(values: impl Iterator<Item = (&'a str, &'a str)>) -> Secrets {
     values.fold(Secrets::new(), |all, (name, value)| all.with(name, value))
 }
 
