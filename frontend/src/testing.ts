@@ -3,6 +3,7 @@ import { type Api, ApiError } from "./lib/api.ts";
 import type { Connection, Manifest, TestResult } from "./lib/connections.ts";
 import type { Asset, DataPoint, Reading } from "./lib/devices.ts";
 import type { Deployment, Version } from "./lib/deployments.ts";
+import type { AuditEntry, Binding, Member, Role } from "./lib/govern.ts";
 import type { Runtime, StoredReading } from "./lib/runtimes.ts";
 import type { Delivery } from "./lib/notifications.ts";
 import { type ExecutionDetail, type Workflow, outline } from "./lib/workflows.ts";
@@ -32,6 +33,9 @@ export interface FakeData {
   versions: (Version & { project: string })[];
   deployments: Deployment[];
   runtimes: Runtime[];
+  members: (Member & { organization: string })[];
+  /** The audit trail, newest first. */
+  audit: AuditEntry[];
   /** What runtimes sent, newest first. */
   runtimeReadings: (StoredReading & { runtime_id: string })[];
 }
@@ -41,6 +45,22 @@ export interface Call {
   path: string;
   body?: unknown;
 }
+
+/** The roles the server lists, with a few of their permissions. */
+export const ROLES: Role[] = [
+  {
+    name: "organization_owner",
+    permissions: [{ permission: "organization.manage", restricted: false }],
+  },
+  {
+    name: "integration_developer",
+    permissions: [
+      { permission: "integration.design", restricted: false },
+      { permission: "deployment.create", restricted: true },
+    ],
+  },
+  { name: "viewer", permissions: [{ permission: "workflow.view", restricted: false }] },
+];
 
 export function seeded(): Partial<FakeData> {
   return {
@@ -69,6 +89,8 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     versions: [],
     deployments: [],
     runtimes: [],
+    members: [],
+    audit: [],
     runtimeReadings: [],
     ...structuredClone(initial),
     manifests: initial.manifests ?? [rest],
@@ -385,6 +407,86 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     throw notFound();
   }
 
+  /** Members of an organization and what each was given. */
+  function membersOf(
+    organization: string,
+    method: string,
+    parts: string[],
+    input: Record<string, unknown>,
+  ) {
+    const mine = data.members.filter((m) => m.organization === organization);
+    const [id, action, binding] = parts;
+    if (!id) {
+      if (method === "GET") return mine;
+      const user = String(input.user_id ?? "");
+      if (!user.startsWith("usr_")) {
+        throw new ApiError(
+          422,
+          "VALIDATION_FAILED",
+          "Some values are not valid.",
+          [{ field: "user_id", issue: "not a valid id" }],
+          "req_test",
+        );
+      }
+      if (mine.some((m) => m.user_id === user)) {
+        throw new ApiError(409, "CONFLICT", "That person is already a member.", [], "req_test");
+      }
+      const created = {
+        id: `mbr_${data.members.length + 1}`,
+        user_id: user,
+        display_name: null,
+        status: "active" as const,
+        role_bindings: [],
+        organization,
+      };
+      data.members.push(created);
+      return { id: created.id, user_id: user };
+    }
+    const found = mine.find((m) => m.id === id) ?? fail();
+    if (action === "status") {
+      found.status = input.status as Member["status"];
+      return { id, status: found.status };
+    }
+    if (action !== "role-bindings") throw notFound();
+    if (method === "DELETE") {
+      found.role_bindings = found.role_bindings.filter((b) => b.id !== binding);
+      return { id: binding };
+    }
+    if (found.user_id === "usr_1") {
+      throw new ApiError(
+        403,
+        "PERMISSION_DENIED",
+        "You cannot change your own access.",
+        [],
+        "req_test",
+      );
+    }
+    const created: Binding = {
+      id: `rb_${found.role_bindings.length + 1}`,
+      role: String(input.role),
+      scope_type: input.scope_type as Binding["scope_type"],
+      scope_id: String(input.scope_id),
+      expires_at: (input.expires_at as string | null) ?? null,
+    };
+    found.role_bindings.push(created);
+    return created;
+  }
+
+  /** The trail, paged like the server: newest first, a cursor that is the last id shown. */
+  function auditOf(path: string) {
+    const query = new URLSearchParams(path.split("?")[1] ?? "");
+    const limit = Number(query.get("limit") ?? 50);
+    const before = query.get("before");
+    const action = query.get("action");
+    const outcome = query.get("outcome");
+    let list = data.audit.filter(
+      (e) => (!action || e.action.startsWith(action)) && (!outcome || e.outcome === outcome),
+    );
+    if (before) list = list.slice(list.findIndex((e) => e.id === before) + 1);
+    const events = list.slice(0, limit);
+    return { events, next: list.length > limit ? events[events.length - 1]!.id : null };
+  }
+
   /** Runs and the executions list of an environment. */
   function runsOf(
     environment: string,
@@ -525,6 +627,9 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     const org = organization!;
     if (parts.length === 2) return data.organizations.find((o) => o.id === org) ?? fail();
     if (parts[2] === "connectors") return data.manifests;
+    if (parts[2] === "roles") return ROLES;
+    if (parts[2]?.startsWith("audit-events")) return auditOf(path);
+    if (parts[2] === "members") return membersOf(org, method, parts.slice(3), input);
     if (parts[2] === "workspaces" && parts.length === 3) {
       if (method === "GET") return data.workspaces.filter((w) => w.organization === org);
       const created = {

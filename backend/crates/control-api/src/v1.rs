@@ -1,6 +1,7 @@
 //! Version 1 of the public API. Every route is declared in [`api`] together with the access
 //! it requires.
 
+mod audit;
 pub(crate) mod connections;
 mod deployments;
 mod devices;
@@ -11,11 +12,11 @@ mod workflows;
 
 use authz::EnvironmentKind;
 use authz::permissions::{
-    CONNECTION_CREATE, CONNECTION_DELETE, CONNECTION_TEST, CONNECTION_UPDATE, CONNECTION_VIEW,
-    DEPLOYMENT_CREATE, DEPLOYMENT_ROLLBACK, DEVICE_COMMAND_READ, DEVICE_MANAGE, DEVICE_VIEW,
-    INTEGRATION_DESIGN, NOTIFICATION_TEST, NOTIFICATION_VIEW, ORGANIZATION_MANAGE, PROJECT_CREATE,
-    PROJECT_MANAGE, RUNTIME_MANAGE, RUNTIME_VIEW, WORKFLOW_APPROVE, WORKFLOW_EXECUTE,
-    WORKFLOW_VIEW, WORKSPACE_CREATE,
+    AUDIT_VIEW, CONNECTION_CREATE, CONNECTION_DELETE, CONNECTION_TEST, CONNECTION_UPDATE,
+    CONNECTION_VIEW, DEPLOYMENT_CREATE, DEPLOYMENT_ROLLBACK, DEVICE_COMMAND_READ, DEVICE_MANAGE,
+    DEVICE_VIEW, INTEGRATION_DESIGN, NOTIFICATION_TEST, NOTIFICATION_VIEW, ORGANIZATION_MANAGE,
+    PROJECT_CREATE, PROJECT_MANAGE, RUNTIME_MANAGE, RUNTIME_VIEW, WORKFLOW_APPROVE,
+    WORKFLOW_EXECUTE, WORKFLOW_VIEW, WORKSPACE_CREATE,
 };
 use axum::Router;
 use axum::extract::State;
@@ -39,6 +40,8 @@ const MEMBERS: &str = "/organizations/{org}/members";
 const MEMBER_STATUS: &str = "/organizations/{org}/members/{member}/status";
 const BINDINGS: &str = "/organizations/{org}/members/{member}/role-bindings";
 const BINDING: &str = "/organizations/{org}/members/{member}/role-bindings/{binding}";
+const ROLES: &str = "/organizations/{org}/roles";
+const AUDIT: &str = "/organizations/{org}/audit-events";
 const WORKSPACES: &str = "/organizations/{org}/workspaces";
 const PROJECTS: &str = "/organizations/{org}/workspaces/{ws}/projects";
 const ENVIRONMENTS: &str = "/organizations/{org}/projects/{project}/environments";
@@ -102,6 +105,8 @@ pub fn api(state: AppState) -> ApiRouter {
         .endpoint(Post, MEMBER_STATUS, manage, members::set_status)
         .endpoint(Post, BINDINGS, manage, members::grant)
         .endpoint(Delete, BINDING, manage, members::revoke)
+        .endpoint(Get, ROLES, manage, members::roles)
+        .endpoint(Get, AUDIT, Requires(AUDIT_VIEW), audit::list)
         .endpoint(Get, WORKSPACES, Member, list_workspaces)
         .endpoint(
             Post,

@@ -16,6 +16,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - API: `GET`, `POST .../runtimes`, `.../revoke`, `.../readings` (`runtime.view`, `runtime.manage`) and the signed runtime API `/runtime/v1/{enrol,bundle,readings,heartbeat}`, where every failure to authenticate is the same `401`. `SIGNING_KEY_FILE` and `control-api signing-key` for the control plane's key.
 - Runtimes screen: add a runtime and see the enrolment command once, whether each one is online, what waits to be sent and what was dropped, its recent readings, and revoke.
 - [Research note](docs/research/2026-12-13-edge-signing.md) on the signature algorithm and where the keys live.
+- API: `GET .../audit-events` (paged by a cursor, filtered by action prefix and outcome, `audit.view`) and `GET .../roles` (the default roles and what each holds, `organization.manage`).
+- Members, Audit log and Settings screens: who has which role and where, giving and removing a role, suspending; the trail with filters and older entries; the layout of the organization with forms to add workspaces, projects and environments, and the user id to give to an administrator. The frame's project and environment switchers update when something is added.
+- The audit trail shows ids as the rest of the API does (`rtm_…` for a runtime, `wsp_…` for a workspace and so on).
+- Dashboard screen, where a returning person lands (a first sign-in still starts at Connections): what needs a person (failed runs, offline runtimes, dropped readings, messages not sent, versions waiting for approval), six counts that link to their screens, and the latest runs.
 - Not in this release, on purpose: running workflows on a runtime, sending credentials to one, mTLS, certificate rotation, retention of readings.
 
 ### Changed

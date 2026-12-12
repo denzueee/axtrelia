@@ -20,6 +20,8 @@ import {
 } from "../lib/tenant.ts";
 import { useLoad } from "../lib/useLoad.ts";
 import { useServices } from "../services.ts";
+import { dashboardPath } from "../lib/overview.ts";
+import { auditPath, membersPath, settingsPath } from "../lib/govern.ts";
 import { deploymentsPath } from "../lib/deployments.ts";
 import { devicesPath } from "../lib/devices.ts";
 import { notificationsPath } from "../lib/notifications.ts";
@@ -31,6 +33,8 @@ export interface Tenant {
   organization: Organization;
   project: Project;
   environment: Environment;
+  /** Asks the frame to read the layout again, after a workspace, project or environment is added. */
+  reload: () => void;
 }
 
 export const useTenant = () => useOutletContext<Tenant>();
@@ -46,6 +50,10 @@ export function Shell() {
     notifications: notificationsPath,
     runs: runsPath,
     runtimes: runtimesPath,
+    dashboard: dashboardPath,
+    members: membersPath,
+    audit: auditPath,
+    settings: settingsPath,
     deployments: deploymentsPath,
   };
   const pathOfSection = (section && sections[section]) || connectionsPath;
@@ -117,6 +125,8 @@ export function Shell() {
             </select>
           </label>
         </div>
+        <p className="group">Monitor</p>
+        <NavLink to={dashboardPath(org, project.id, environment.id)}>Dashboard</NavLink>
         <p className="group">Build</p>
         <NavLink to={connectionsPath(org, project.id, environment.id)}>Connections</NavLink>
         <NavLink to={workflowsPath(org, project.id, environment.id)}>Workflows</NavLink>
@@ -126,6 +136,10 @@ export function Shell() {
         <NavLink to={devicesPath(org, project.id, environment.id)}>Devices</NavLink>
         <NavLink to={runtimesPath(org, project.id, environment.id)}>Runtimes</NavLink>
         <NavLink to={runsPath(org, project.id, environment.id)}>Runs</NavLink>
+        <p className="group">Govern</p>
+        <NavLink to={membersPath(org, project.id, environment.id)}>Members</NavLink>
+        <NavLink to={auditPath(org, project.id, environment.id)}>Audit log</NavLink>
+        <NavLink to={settingsPath(org, project.id, environment.id)}>Settings</NavLink>
         <div className="user">
           <span>{me.user.display_name ?? "Signed in"}</span>
           <button type="button" className="button button-nav" onClick={() => void auth.signOut()}>
@@ -153,7 +167,9 @@ export function Shell() {
           </label>
         </header>
         <main className="content">
-          <Outlet context={{ organization, project, environment } satisfies Tenant} />
+          <Outlet
+            context={{ organization, project, environment, reload: load.reload } satisfies Tenant}
+          />
         </main>
       </div>
     </div>

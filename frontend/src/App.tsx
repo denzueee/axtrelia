@@ -5,15 +5,19 @@ import { Shell } from "./components/Shell.tsx";
 import { Loading } from "./components/ui.tsx";
 import { AssetForm } from "./pages/AssetForm.tsx";
 import { ConnectionForm } from "./pages/ConnectionForm.tsx";
+import { AuditLog } from "./pages/AuditLog.tsx";
 import { Connections } from "./pages/Connections.tsx";
+import { Dashboard } from "./pages/Dashboard.tsx";
 import { Deployments } from "./pages/Deployments.tsx";
 import { Devices } from "./pages/Devices.tsx";
 import { Enter } from "./pages/Enter.tsx";
+import { Members } from "./pages/Members.tsx";
 import { Notifications } from "./pages/Notifications.tsx";
 import { PointForm } from "./pages/PointForm.tsx";
 import { RunDetail, Runs } from "./pages/Runs.tsx";
 import { Runtimes } from "./pages/Runtimes.tsx";
 import { Callback, SignIn } from "./pages/SignIn.tsx";
+import { Settings } from "./pages/Settings.tsx";
 import { Welcome } from "./pages/Welcome.tsx";
 import { WorkflowForm } from "./pages/WorkflowForm.tsx";
 import { Workflows } from "./pages/Workflows.tsx";
@@ -51,6 +55,7 @@ export function App() {
         <Route path="/o/:org" element={<Enter />} />
         <Route path="/o/:org/p/:project" element={<Enter />} />
         <Route path="/o/:org/p/:project/e/:env" element={<Shell />}>
+          <Route path="dashboard" element={<Dashboard />} />
           <Route path="connections" element={<Connections />} />
           <Route path="connections/new" element={<ConnectionForm />} />
           <Route path="connections/:connection" element={<ConnectionForm />} />
@@ -67,6 +72,9 @@ export function App() {
           <Route path="workflows/:workflow" element={<WorkflowForm />} />
           <Route path="deployments" element={<Deployments />} />
           <Route path="runtimes" element={<Runtimes />} />
+          <Route path="members" element={<Members />} />
+          <Route path="audit" element={<AuditLog />} />
+          <Route path="settings" element={<Settings />} />
           <Route path="runs" element={<Runs />} />
           <Route path="runs/:execution" element={<RunDetail />} />
         </Route>
