@@ -10,7 +10,7 @@ organizations 1─* memberships *─1 users            roles 1─* role_permissi
 memberships *─* roles (role_bindings: scope_type, scope_id, expires_at)
 organizations 1─* connector_installs *─1 connectors(catalog)
 environments 1─* connections (connector_id, config jsonb, writes)
-connections 1─* connection_shares (project_id)
+connections 1─* connection_shares (environment_id, not built)
 connection_secrets (connection_id, name, version, ciphertext, wrapped_key, key_id)
 sites/buildings/floors/areas ─ assets 1─* devices 1─* data_points (connection_id, mapping jsonb)
 workflows 1─* workflow_versions   deployments (environment_id, workflow_version_id, status, approvals)

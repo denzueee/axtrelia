@@ -23,7 +23,7 @@ Illustrative contracts. The OpenAPI file generated from the code becomes the sou
              "request_id": "req_01J..." } }
 ```
 
-Lists: `GET /projects/{id}/connections?limit=50&cursor=...&sort=-created_at&filter[status]=healthy` returns `data: []`, `meta.next_cursor`. Cursor pagination only.
+Lists: `GET .../environments/{env}/connections?limit=50&cursor=...&sort=-created_at&filter[status]=healthy` returns `data: []`, `meta.next_cursor`. Cursor pagination only.
 
 ## Status and error codes
 
@@ -52,7 +52,7 @@ Codes are stable strings, upper snake case, listed in the OpenAPI document. Erro
 | Invitations | `POST /organizations/{org}/invitations` | `organization.manage` |
 | Catalogue (built) | `GET /organizations/{org}/connectors`: each manifest with its schemas | member |
 | Catalogue | `POST /connector-installs` | `organization.manage` |
-| Connections | `POST /projects/{id}/connections`, `POST /connections/{id}/test`, `POST /projects/{id}/connections/test` (settings in the body, nothing stored) | `connection.create`, `connection.test` |
+| Connections | under `/organizations/{org}/projects/{project}/environments/{env}`: `POST .../connections`, `POST .../connections/{connection}/test`, `POST .../connections/test` (settings in the body, nothing stored) | `connection.create`, `connection.test` |
 | Devices | `POST /connections/{id}/discover`, `POST /assets`, `POST /data-points` | `device.manage` |
 | Workflows | `POST /workflows`, `POST /workflows/{id}/versions`, `POST /workflows/{id}/test` | `integration.design`, `integration.test` |
 | Deployments | `POST /deployments`, `POST /deployments/{id}/approve`, `POST /deployments/{id}/rollback` | `deployment.create`, `workflow.approve`, `deployment.rollback` |
@@ -69,7 +69,7 @@ A node is visible to a member who holds `organization.view` on it or on anything
 
 ## Sample: test a connection
 
-`POST /api/v1/connections/conn_01J.../test` → `200`
+`POST /api/v1/organizations/{org}/projects/{project}/environments/{env}/connections/conn_01J.../test` → `200`
 
 ```json
 { "data": { "ok": false, "error_class": "timeout", "retryable": true,
