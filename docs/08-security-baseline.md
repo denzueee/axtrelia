@@ -32,7 +32,12 @@ Each row becomes a work item with owner and evidence when its module is built. R
 ## Workflow and plugin security
 
 - No `eval`, shell or arbitrary code node in the MVP. A later code node runs only in a WASM or separate sandbox with CPU, memory and time limits.
-- Outbound calls go through one HTTP client with SSRF protection: deny loopback, private, link-local and cloud-metadata ranges by default; DNS results re-checked after resolution; redirects limited.
+- Outbound calls go through one HTTP client with SSRF protection (`net-guard`):
+  - loopback, link-local, multicast, reserved, documentation and the known cloud metadata and platform addresses are always closed; IPv6 is closed unless it is global unicast or unique local, and IPv4 written as IPv6 (mapped, NAT64, 6to4) is judged as IPv4;
+  - private ranges open only for a connector whose manifest allows private egress (and, once organization policy exists, only when it agrees);
+  - names are filtered inside the resolver the connection dials from, so a later DNS answer cannot slip past; literals in the URL are checked before the request;
+  - redirects are returned, not followed; no proxy is used; credentials in a URL are refused; the response size is capped.
+  An operator can open single addresses. Adapters that are not HTTP (Modbus, databases) must check the same guard before they dial.
 - Workflow limits: max steps, max depth for sub-workflows, no recursion cycles (checked at publish), per-tenant concurrency and rate quotas.
 - Third-party plugins: not in the MVP. See ADR-005.
 
