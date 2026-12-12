@@ -502,6 +502,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "connections"
+version = "0.1.0"
+dependencies = [
+ "audit",
+ "authz",
+ "secrets",
+ "serde_json",
+ "shared-infra",
+ "shared-kernel",
+ "sqlx",
+ "tenancy",
+ "test-support",
+ "thiserror",
+ "time",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "connector-rest"
 version = "0.1.0"
 dependencies = [

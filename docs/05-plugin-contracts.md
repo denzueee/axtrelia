@@ -4,7 +4,7 @@ Contracts are `[rec]` and version 0. They freeze only after the first vertical s
 
 ## Concepts
 
-- **Connector**: reusable adapter code. **Connection**: a configured instance owned by a project.
+- **Connector**: reusable adapter code. **Connection**: a configured instance owned by an environment.
 - **Provider**: notification adapter. **Channel**: a configured provider instance with routing.
 - Protocol-specific behavior stays inside the adapter crate. Workflows see only typed operations and canonical events.
 

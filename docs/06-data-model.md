@@ -9,8 +9,8 @@ accounts 1─* organizations 1─* workspaces 1─* projects 1─* environments
 organizations 1─* memberships *─1 users            roles 1─* role_permissions
 memberships *─* roles (role_bindings: scope_type, scope_id, expires_at)
 organizations 1─* connector_installs *─1 connectors(catalog)
-projects 1─* connections (connector_install_id, config jsonb, secret_refs)
-connections 1─* connection_shares (project_id)
+environments 1─* connections (connector_id, config jsonb, writes)
+connections 1─* connection_shares (environment_id, not built)
 connection_secrets (connection_id, name, version, ciphertext, wrapped_key, key_id)
 sites/buildings/floors/areas ─ assets 1─* devices 1─* data_points (connection_id, mapping jsonb)
 workflows 1─* workflow_versions   deployments (environment_id, workflow_version_id, status, approvals)
@@ -40,17 +40,7 @@ ALTER TABLE projects FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON projects
   USING (organization_id = current_setting('app.organization_id', true)::uuid);
 
-CREATE TABLE connections (
-  id uuid PRIMARY KEY,
-  organization_id uuid NOT NULL REFERENCES organizations(id),
-  project_id uuid NOT NULL REFERENCES projects(id),
-  connector_id text NOT NULL, connector_version text NOT NULL,
-  name text NOT NULL,
-  config jsonb NOT NULL,            -- validated against the manifest schema, no secret values
-  secret_refs jsonb NOT NULL DEFAULT '{}',
-  policy jsonb NOT NULL DEFAULT '{"writes":"deny"}',
-  UNIQUE (organization_id, project_id, name)
-);
+-- connections and connection_secrets: see backend/migrations/0003_connections.up.sql
 
 CREATE TABLE audit_log (
   id uuid PRIMARY KEY, organization_id uuid NOT NULL,
@@ -98,9 +88,9 @@ Defaults to confirm with owner and customers: raw payloads short, canonical tele
 
 SQLx migrations, forward-only, one per change, reviewed with the permission and RLS checklist. A CI test applies all migrations to an empty database and asserts every table with `organization_id` has RLS forced. Backups: managed PostgreSQL point-in-time recovery; restore drill before first customer. `[poc]`
 
-## Implemented so far (migrations 0001 and 0002)
+## Implemented so far (migrations 0001 to 0003)
 
-Tables: `organizations`, `audit_log`, `users`, `memberships`, `role_bindings`, `workspaces`, `projects`, `environments`. All have forced row-level security (a test fails the build otherwise).
+Tables: `organizations`, `audit_log`, `users`, `memberships`, `role_bindings`, `workspaces`, `projects`, `environments`, `connections`, `connection_secrets`. All have forced row-level security (a test fails the build otherwise).
 
 Three transaction-local settings, all set by the server and never copied from a request:
 
@@ -122,3 +112,5 @@ Deviations from the sketch above:
 - Default roles live in code (`authz::roles`); `role_bindings.role_name` stores the name. A `roles` table for custom roles arrives with custom roles.
 - References between hierarchy levels use composite foreign keys that include `organization_id`, so a project cannot point at another organization's workspace, and a role binding cannot target another organization's membership.
 - `audit_log` is append-only for the application role (no UPDATE or DELETE grant).
+- A connection belongs to an environment, not to a project: production credentials are then separate records, and a grant limited to non-production cannot reach them. The connector catalogue is code, so there is no `connector_installs` table yet.
+- Changing a connection's settings requires its credentials to be sent again, so stored ones cannot be pointed at another server.
