@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { useTenant } from "../components/Shell.tsx";
 import { Badge, ErrorNotice, Loading, PageHead } from "../components/ui.tsx";
+import { ApiError } from "../lib/api.ts";
 import { type Connection, type Manifest, connectionsApiPath } from "../lib/connections.ts";
 import { environmentApiPath } from "../lib/devices.ts";
 import { type Delivery, STATE_TONE, STATE_WORD, excerpt } from "../lib/notifications.ts";
@@ -21,7 +22,11 @@ export function Notifications() {
     const [connections, manifests, deliveries] = await Promise.all([
       api.get<Connection[]>(base),
       api.get<Manifest[]>(`/organizations/${organization.id}/connectors`),
-      api.get<Delivery[]>(`${env}/deliveries`),
+      // Someone who may see connections but not the record still gets the channels.
+      api.get<Delivery[]>(`${env}/deliveries`).catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 403) return undefined;
+        throw error;
+      }),
     ]);
     const channels = connections.filter(
       (c) => manifests.find((m) => m.id === c.connector_id)?.category === "messaging",
@@ -65,7 +70,7 @@ export function Notifications() {
           />
         ))}
       </ul>
-      {shown && (
+      {shown?.deliveries && (
         <Deliveries
           deliveries={shown.deliveries}
           channels={shown.channels}

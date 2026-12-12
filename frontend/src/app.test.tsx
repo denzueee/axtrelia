@@ -871,6 +871,19 @@ describe("notifications", () => {
     expect(link.getAttribute("href")).toBe("/o/org_1/p/prj_1/e/env_1/runs/exe_7");
   });
 
+  test("still shows the channels to someone who may not read the record", async () => {
+    const { api } = open(NOTIFICATIONS, data());
+    api.failNext(
+      "GET",
+      "/deliveries",
+      new ApiError(403, "FORBIDDEN", "You may not do that.", [], "req_8"),
+    );
+
+    await screen.findByRole("listitem", { name: "Alerts" });
+    expect(screen.queryByText("Recent messages")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   test("sends a test message and shows it in the record", async () => {
     const { user, writes } = open(NOTIFICATIONS, data());
 
