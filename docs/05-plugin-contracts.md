@@ -77,6 +77,15 @@ Writes (`kind: "write"`) are decided by the host, never by the adapter:
 
 `network`, `dns`, `tls`, `authentication`, `authorization`, `protocol`, `schema`, `timeout`, `unsupported_operation`, `rate_limited`, `internal`. Each error carries `retryable`, an optional remote status code and a message that is fixed text in the code, so it cannot carry a secret, a URL or part of a response.
 
+## REST connector (built)
+
+`connectors/rest`. Operations: `get` (read) and `send` (write: POST, PUT, PATCH, DELETE).
+
+- Authentication: none, bearer token, basic, or an API key in a named header. Credentials over plain `http` are refused unless the connection may use private egress.
+- A path is appended to the base URL and cannot leave it. Redirects are not followed; answers are limited to 1 MiB.
+- `send` accepts an `idempotency_key`, sent as `Idempotency-Key`. Without one, a failed POST or PATCH is not marked retryable, because repeating it may repeat the effect.
+- Extra headers may not be the reserved ones or look like a credential. Secrets of six characters or more are blanked out of answers that repeat them.
+
 ## Notification provider trait
 
 ```rust

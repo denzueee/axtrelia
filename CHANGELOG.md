@@ -5,6 +5,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- REST connector: `get` and `send`, four authentication types, confined to its base URL. Writes need a connection opened for them; writes to devices stay disabled.
 - `net-guard` crate: the outbound address policy and an HTTP client that enforces it, for every address a user configures.
 - `connector-sdk` crate: plugin manifest checks, connector traits, a host layer that refuses writes and enforces schemas and deadlines, and a conformance suite.
 
