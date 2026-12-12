@@ -122,4 +122,4 @@ Templates use a sandboxed engine without custom functions or I/O (candidate: Min
 
 `provider-sdk` gets the same treatment when it is built (M6): message validation, `test`, state mapping, idempotent `send` with one key.
 
-A plugin that fails the suite must not be registered; the registry test runs the suite over every registered plugin.
+A plugin that fails the suite must not be registered. Each one runs the suite in its own tests, where its stand-in target lives; the registry test fails for a registered connector that does not.

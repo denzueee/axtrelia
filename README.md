@@ -70,6 +70,7 @@ Any provider works if its access tokens are JWTs with one of those algorithms. `
 | `GET /api/v1/me` | The caller and its organization memberships. The user record is created on first sign-in |
 | `POST /api/v1/organizations` | A new organization; the caller becomes its owner |
 | `GET /api/v1/organizations/{org}` | The organization |
+| `GET /api/v1/organizations/{org}/connectors` | The connectors, with the schemas a settings form is drawn from |
 | `GET`, `POST /api/v1/organizations/{org}/members` | List members, or add a user by id |
 | `POST /api/v1/organizations/{org}/members/{member}/status` | Suspend or reactivate |
 | `POST /api/v1/organizations/{org}/members/{member}/role-bindings`, `DELETE .../{binding}` | Grant or revoke a role |
