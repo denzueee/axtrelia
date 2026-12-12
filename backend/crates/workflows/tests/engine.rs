@@ -568,6 +568,39 @@ async fn a_message_is_filled_in_from_the_run_and_sent_once_with_a_stable_key() {
 }
 
 #[tokio::test]
+async fn a_message_too_long_once_filled_in_fails_the_step_and_sends_nothing() {
+    let db = TestDb::start().await;
+    let org = Org::new(&db, "ada").await;
+    let w = world(24.5);
+    let engine = engine(&db, &w);
+    // The template is short enough; the whole reading repeated in it is not.
+    let text = "{{/read/event}} ".repeat(100);
+    let workflow = org
+        .workflow(
+            &db,
+            "tell-long",
+            &serde_json::from_value(json!({
+                "start": "read",
+                "nodes": {
+                    "read": { "type": "read_point", "asset": "Chiller", "data_point": "Supply", "next": "tell" },
+                    "tell": { "type": "notify", "channel": "Ops", "text": text }
+                }
+            }))
+            .unwrap(),
+        )
+        .await;
+    let (id, _) = start(&db, &engine, &org, workflow, None).await;
+
+    assert_eq!(
+        engine.run(org.tenant, id).await.unwrap(),
+        Some(Status::Failed)
+    );
+
+    assert!(w.messages.lock().unwrap().is_empty());
+    assert_eq!(steps(&db, &org, id).await["tell"], (Status::Failed, 1));
+}
+
+#[tokio::test]
 async fn an_output_too_large_to_keep_fails_the_step() {
     let db = TestDb::start().await;
     let org = Org::new(&db, "ada").await;

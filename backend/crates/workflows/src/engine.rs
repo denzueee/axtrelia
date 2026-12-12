@@ -17,7 +17,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::WorkflowError;
-use crate::definition::{Definition, INPUT, Node, render, resolve};
+use crate::definition::{Definition, INPUT, MAX_TEXT, Node, render, resolve};
 use crate::eval::compare;
 use crate::store::{
     Actor, Execution, Failure, NewExecution, Status, Step, record, start_execution, step_of,
@@ -365,6 +365,21 @@ impl<R: Runner> Engine<R> {
                     Ok(text) => text,
                     Err(e) => return self.refuse(claim, id, unresolved(e.0)).await,
                 };
+                // The template was short enough, but what is filled into it may not be.
+                if text.trim().is_empty() || text.chars().count() > MAX_TEXT {
+                    return self
+                        .refuse(
+                            claim,
+                            id,
+                            failure(
+                                "invalid_message",
+                                format!(
+                                    "the message must be 1 to {MAX_TEXT} characters once filled in"
+                                ),
+                            ),
+                        )
+                        .await;
+                }
                 let input = json!({ "channel": channel, "text": text });
                 let io = Io::Notify {
                     channel,
