@@ -17,6 +17,8 @@ const env = {
   AUTH_AUDIENCE: "axtrelia-api",
   AUTH_JWKS_FILE: join(state, "jwks.json"),
   SECRET_KEY_FILE: join(state, "secrets.key"),
+  // Signs the bundles that edge runtimes are given.
+  SIGNING_KEY_FILE: join(state, "signing.key"),
   // The connection test reaches a stub on this machine's private address.
   ALLOW_PRIVATE_EGRESS: "true",
   // Telegram is a stand-in the browser test starts on this address.
@@ -45,6 +47,9 @@ if (!jwks.ok) throw new Error(`the identity provider answered ${jwks.status}`);
 writeFileSync(env.AUTH_JWKS_FILE, await jwks.text());
 if (!existsSync(env.SECRET_KEY_FILE)) {
   writeFileSync(env.SECRET_KEY_FILE, run(["keygen", "e2e-1"]), { mode: 0o600 });
+}
+if (!existsSync(env.SIGNING_KEY_FILE)) {
+  writeFileSync(env.SIGNING_KEY_FILE, run(["signing-key"]), { mode: 0o600 });
 }
 run(["migrate"]);
 
