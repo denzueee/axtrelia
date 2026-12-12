@@ -64,7 +64,7 @@ A milestone is done only when its tests exist at every level that applies, pass 
 
 Mockups are specified screen by screen (route, states, permissions, API calls) so React components can follow them.
 
-Status: D1 done ([spike note](research/2026-12-12-figcraft-spike.md)). D2 has tokens and a provisional mark; name clearance is not run. D3 has a first pass of the filled state of each slice screen ([11](11-ui-screens.md)); loading, empty and error states are still to do.
+Status: D1 done ([spike note](research/2026-12-12-figcraft-spike.md)). D2 has tokens and a provisional mark; name clearance is not run. D3 has the filled state of the landing page, sign-in and every menu screen ([11](11-ui-screens.md)); loading, empty and error states and narrow layouts are still to do.
 ## Documentation upkeep
 
 Any change to a contract in 05, 06 or 07 updates the doc in the same pull request, and an ADR when the decision changes.
