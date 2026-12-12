@@ -42,8 +42,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # WCAG contrast of the colour tokens, in both themes.
+      # WCAG contrast of the colour tokens, in every theme.
       - run: python3 design/check_tokens.py
+      # The mockup without FigCraft: overflow, links and missing pictures.
+      - run: python3 design/check_screens.py
 
   supply-chain:
     runs-on: ubuntu-latest

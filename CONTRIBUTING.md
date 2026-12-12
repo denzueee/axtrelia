@@ -1,6 +1,6 @@
 # Contributing
 
-Design and decisions live in `docs/` (start at [docs/README.md](docs/README.md)). Contracts are version 0 until the first vertical slice proves them.
+Design and decisions live in `docs/` (start at [docs/README.md](docs/README.md)). Contracts are version 0 until the first vertical slice proves them. A change to a screen is made in the sources under `design/` and rebuilt, as [design/README.md](design/README.md) describes.
 
 ## Workflow
 

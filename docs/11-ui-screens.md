@@ -1,53 +1,103 @@
-# 11 - Screens of the first vertical slice
+# 11 - Screens
 
-The guide for building the web app. Pictures are in [design/exports](../design/exports), tokens in [design/tokens.json](../design/tokens.json), and the generator in [design/build.py](../design/build.py). The screens are a first pass `[rec]`: they have not been tested with users.
+The guide for building the web app. Pictures are in [design/exports](../design/exports), tokens in [design/tokens.json](../design/tokens.json), and the screens are generated from [design/screens.py](../design/screens.py). They are a mockup `[rec]`: nobody outside the project has tested them.
 
-Status of the backend behind them: `GET /me` and the organization, workspace, project and environment calls exist (see 07). Every other call listed here is planned and its contract may still change.
+The mockup draws the product as it is meant to be, which is more than the backend does. Built today: `GET /me`, organizations, workspaces, projects, environments, members and roles, the connector catalogue and connections (see [07](07-api-conventions.md)). Every other call named here is planned and its contract may still change.
 
 ## Rules for all screens
 
 - **The server decides.** Hide or disable controls the caller lacks permission for, but never treat that as protection. A `403` must still be handled.
-- **Tenant context** comes from the selected organization and is shown in the sidebar at all times.
-- **Environment badge** in the top bar is always visible. Production is red and labelled, so a change is never made there by mistake.
-- **Status is never colour alone.** Every badge carries a word.
+- **Tenant context** is the organization, workspace and project shown at the top of the sidebar on every signed-in screen. The switcher there changes all three.
+- **Environment switcher** in the top bar is always visible and always labelled. Production is red, so a change is never made there by mistake.
+- **Status is never colour alone.** Every badge carries a word, and every chart with two colours has a legend.
+- **Show the data, not only its health.** A device shows its value, trend and limit. A run shows its steps and timing. A workflow shows its shape.
+- **A silent source has no value.** Show a dash and stop the trend line; do not repeat the last reading.
 - **Secrets are write only.** A stored secret shows as "Stored", never as a masked copy of the value.
 - **Errors** show the safe message, the error class when there is one, and the request id.
 - **Every list** needs four states: loading (skeleton rows), empty (what this is and the action that fills it), error (message, request id, retry) and filled. Only the filled state is drawn so far.
-- **Layout:** 1440 x 900 reference, sidebar 232 px, top bar 56 px, content padding 24 px. Narrow screens are not designed yet.
-- **Theme:** every colour is a token with a light and a dark value. Do not hard-code colours.
+- **Layout:** 1440 wide reference, sidebar 248 px, top bar 64 px, content padding 28 px. Narrow screens are not designed yet.
+- **Theme:** every colour is a token. Do not hard-code colours.
 
 ## Screens
 
+The menu has four groups: Monitor (Dashboard, Devices, Alerts), Build (Workflows, Connections, Notifications), Operate (Runs, Deployments) and Govern (Members, Audit log, Settings).
+
+Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/{env}`.
+
+### Public and sign-in
+
 | # | Screen | Route | Permission | API calls |
 |---|---|---|---|---|
-| 01 | [Sign in](../design/exports/01-sign-in.png) | `/sign-in` | none | redirect to the identity provider, then `GET /me` |
-| 02 | [Projects](../design/exports/02-projects.png) | `/organizations/{org}` | `organization.view`; `workspace.create` and `project.create` for the two buttons | `GET /me`, `GET` and `POST /organizations/{org}/workspaces`, `GET` and `POST /organizations/{org}/workspaces/{ws}/projects` |
-| 03 | [Connections](../design/exports/03-connections.png) | `/projects/{project}/connections` | `connection.view` | `GET .../environments/{env}/connections` (environment selected in the shell) |
-| 04 | [New connection](../design/exports/04-new-connection.png) | `/projects/{project}/connections/new` | `organization.view`, `connection.create`, `connection.test` | `GET /organizations/{org}/connectors` (the organization selected in the shell; field order from `ui_schema`), `POST .../environments/{env}/connections/test`, `POST .../environments/{env}/connections` |
-| 05 | [Workflow designer](../design/exports/05-workflow-designer.png) ([dark](../design/exports/09-workflow-designer-dark.png)) | `/projects/{project}/workflows/{workflow}` | `integration.design`, `integration.test`, `deployment.create` | `POST /workflows/{id}/versions`, `POST /workflows/{id}/test`, `POST /deployments` |
-| 06 | [Notification channel](../design/exports/06-notification-channel.png) | `/projects/{project}/notifications/new` | `notification.manage`, `notification.test` | `GET /notification-providers`, `POST /channels/test`, `POST /channels` |
-| 07 | [Execution](../design/exports/07-execution.png) | `/projects/{project}/executions/{run}` | not decided, see below | `GET /executions/{run}` |
-| 08 | [Alerts](../design/exports/08-alerts.png) | `/projects/{project}/alerts` | not decided, see below | `GET /alerts`, `POST /alerts/{id}/acknowledge`, `POST /alerts/{id}/resolve` |
+| 01 | [Landing](../design/exports/01-landing.png) | `/` | none | none |
+| 02 | [Sign in](../design/exports/02-sign-in.png) | `/sign-in` | none | redirect to the identity provider |
+| 03 | [Identity provider](../design/exports/03-identity-provider.png) | the provider's own | none | not ours; drawn to show where the password goes |
+| 04 | [Create organization](../design/exports/04-create-organization.png) | `/welcome` | signed in | built: `GET /me`, `POST /organizations`, `POST .../workspaces`, `.../projects`, then `.../environments` for staging and production |
+
+### Monitor
+
+| # | Screen | Route | Permission | API calls |
+|---|---|---|---|---|
+| 05 | [Dashboard](../design/exports/05-dashboard.png) | `/projects/{project}` | `device.view`, `connection.view` | planned: readings, alerts, runs; built: `GET {env}/connections` |
+| 06 | [Devices](../design/exports/06-devices.png) | `/projects/{project}/devices` | `device.view` | planned: data points and their latest readings |
+| 07 | [Device](../design/exports/07-device.png) | `/projects/{project}/devices/{point}` | `device.view` | planned: reading history, register map |
+| 08 | [Alerts](../design/exports/08-alerts.png) | `/projects/{project}/alerts` | not decided, see below | `GET /alerts`, `POST /alerts/{id}/acknowledge`, `.../resolve` |
+
+### Build
+
+| # | Screen | Route | Permission | API calls |
+|---|---|---|---|---|
+| 09 | [Workflows](../design/exports/09-workflows.png) | `/projects/{project}/workflows` | `integration.design` to create | `GET`, `POST /workflows` |
+| 10 | [Workflow designer](../design/exports/10-workflow-designer.png) | `/projects/{project}/workflows/{workflow}` | `integration.design`, `integration.test`, `deployment.create` | `POST /workflows/{id}/versions`, `.../test`, `POST /deployments` |
+| 14 | [Connections](../design/exports/14-connections.png) | `/projects/{project}/connections` | `connection.view`, `connection.test` to test | built: `GET {env}/connections`, `POST {env}/connections/{connection}/test` |
+| 15 | [New connection](../design/exports/15-new-connection.png) | `/projects/{project}/connections/new` | `connection.create`, `connection.test`, `secret.manage` for credentials | built: `GET /organizations/{org}/connectors`, `POST {env}/connections/test`, `POST {env}/connections` |
+| 16 | [Notifications](../design/exports/16-notifications.png) | `/projects/{project}/notifications` | `notification.manage`, `notification.test` | `GET /notification-providers`, `POST /channels/test`, `POST /channels` |
+
+### Operate
+
+| # | Screen | Route | Permission | API calls |
+|---|---|---|---|---|
+| 11 | [Runs](../design/exports/11-runs.png) | `/projects/{project}/runs` | not decided, see below | `GET /executions` |
+| 12 | [Run](../design/exports/12-run.png) | `/projects/{project}/runs/{run}` | not decided, see below | `GET /executions/{run}` |
+| 13 | [Deployments](../design/exports/13-deployments.png) | `/projects/{project}/deployments` | `deployment.create`, `deployment.promote` to request production, `workflow.approve`, `deployment.rollback` | `POST /deployments`, `.../approve`, `.../rollback` |
+
+### Govern
+
+| # | Screen | Route | Permission | API calls |
+|---|---|---|---|---|
+| 17 | [Members](../design/exports/17-members.png) | `/members` | `organization.manage` | built: `GET`, `POST /organizations/{org}/members`, status and role binding calls |
+| 18 | [Audit log](../design/exports/18-audit-log.png) | `/audit` | `audit.view` | `GET /audit-events` |
+| 19 | [Settings](../design/exports/19-settings.png) | `/settings` | `organization.manage`; `project.manage` for environments | built: `GET`, `POST /organizations/{org}/projects/{project}/environments`; planned: rename and delete |
+
+## Themes
+
+Light is the default and [dark](../design/exports/20-dashboard-dark.png) follows the system. Three other accents are drawn on the dashboard so one can be chosen: [ember](../design/exports/21-dashboard-ember.png), [violet](../design/exports/22-dashboard-violet.png) and [ink](../design/exports/23-dashboard-ink.png). The one that is not chosen is removed from the tokens.
 
 ## Behaviour that the picture does not show
 
-**Sign in.** There is no password field (ADR-004). After the redirect returns, call `GET /me`. With no memberships, show a "you are not in an organization yet" state with the choice to create one (`POST /organizations`).
+**Sign in.** Our app has no password field (ADR-004). After the redirect returns, call `GET /me`. With no memberships, go to Create organization.
 
-**New connection.** The form fields come from the connector manifest (05), not from hand-written screens. "Test connection" sends the unsaved settings, stores nothing, and shows each step with its result and duration. The drawn result is the failure case. Save stays available after a failed test, with a warning.
+**Dashboard.** Every panel links to the screen that holds its detail. A panel that fails to load shows its own error and does not blank the page.
 
-**Workflow designer.** Editing creates a draft version; the running version does not change. "Request deployment" asks for approval when the target is production. Leaving with unsaved changes asks first. The canvas in this pass is a single vertical path; branches are not designed yet.
+**Devices.** Read-only. There is no control that writes to equipment.
 
-**Notification channel.** "Send test message" is rate limited by the server. The preview renders the template with sample values only.
+**New connection.** The form fields come from the connector manifest (05), not from hand-written screens. The name and "Allow writes" are on every connection, whatever its connector. "Test connection" sends the unsaved settings, stores nothing, and shows each step with its result and duration. Save stays available after a failed test, with a warning.
 
-**Execution.** Input and output are shown after redaction by the server. The client never receives the redacted values.
+**Workflow designer.** Editing creates a draft version; the running version does not change. Deploying to production asks for approval. Leaving with unsaved changes asks first.
+
+**Notifications.** "Send test" is rate limited by the server. The preview renders the template with sample values only.
+
+**Run.** Input and output are shown after redaction by the server. The client never receives the redacted values.
 
 **Alerts.** Acknowledge and resolve are audited. A resolved alert has no actions.
 
+**Deployments.** The person who requests a production deployment cannot approve it, so their Approve button is unavailable. While a request waits, no second one is offered.
+
 ## Gaps found while drawing
 
-1. 07 says executions are read with `workflow.execute` or a "read scope" and alerts are handled with an "operator scope", but the catalogue in 04 and the `authz` crate has neither scope. Screens 07 and 08 need both to be defined first, in one place.
-2. The "Needs attention" table on the Projects screen (alerts, failing channels, pending approvals) has no endpoint yet.
+1. 07 says executions are read with `workflow.execute` or a "read scope" and alerts are handled with an "operator scope", but the catalogue in 04 and the `authz` crate has neither scope. Screens 08, 11 and 12 need both to be defined first, in one place.
+2. The Dashboard, Devices and Device screens need reading history, which no endpoint in 07 provides yet.
+3. Renaming and deleting an organization are drawn in Settings and have no endpoint.
 
 ## Not designed yet
 
-Member and role management, audit log, device and data point registry, workflow list, execution list, settings, narrow layouts, and the loading, empty and error states.
+Narrow layouts, the loading, empty and error states, the switcher menu and creating further projects, role editing, invitations, and the alert rule editor.
