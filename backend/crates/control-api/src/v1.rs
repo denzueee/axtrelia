@@ -1,48 +1,301 @@
-//! Version 1 of the public API.
+//! Version 1 of the public API. Every route is declared in [`api`] together with the access
+//! it requires.
 
+use authz::EnvironmentKind;
+use authz::permissions::{PROJECT_CREATE, PROJECT_MANAGE, WORKSPACE_CREATE};
 use axum::Router;
 use axum::extract::State;
-use axum::middleware::from_fn_with_state;
+use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::routing::get;
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{Value, json};
 use shared_infra::db::{RlsContext, begin};
+use shared_kernel::{AppError, OrganizationId, ProjectId, TenantContext, WorkspaceId};
 use tenancy::memberships::{self, MembershipStatus};
+use tenancy::{Actor, hierarchy, organizations, resources};
 
-use crate::caller::{Caller, require_caller};
-use crate::error::{ApiError, ok};
+use crate::access::{Access, ApiRouter, Tenant, Verb};
+use crate::caller::Caller;
+use crate::error::{ApiError, current_request_id, ok};
 use crate::http::AppState;
+use crate::input::{ApiJson, clean_name};
 
-/// Every route here requires a valid token: the layer is applied to the router, not left to
-/// each handler. `route_layer` keeps unknown paths a plain 404.
+const WORKSPACES: &str = "/organizations/{org}/workspaces";
+const PROJECTS: &str = "/organizations/{org}/workspaces/{ws}/projects";
+const ENVIRONMENTS: &str = "/organizations/{org}/projects/{project}/environments";
+
+/// The declaration of every endpoint. Adding one here is the only way to add one.
+pub fn api(state: AppState) -> ApiRouter {
+    use Access::{Member, Requires, SignedIn};
+    use Verb::{Get, Post};
+
+    ApiRouter::new(state)
+        .endpoint(Get, "/me", SignedIn, me)
+        .endpoint(Post, "/organizations", SignedIn, create_organization)
+        .endpoint(Get, "/organizations/{org}", Member, get_organization)
+        .endpoint(Get, WORKSPACES, Member, list_workspaces)
+        .endpoint(
+            Post,
+            WORKSPACES,
+            Requires(WORKSPACE_CREATE),
+            create_workspace,
+        )
+        .endpoint(Get, PROJECTS, Member, list_projects)
+        .endpoint(Post, PROJECTS, Requires(PROJECT_CREATE), create_project)
+        .endpoint(Get, ENVIRONMENTS, Member, list_environments)
+        .endpoint(
+            Post,
+            ENVIRONMENTS,
+            Requires(PROJECT_MANAGE),
+            create_environment,
+        )
+}
+
 pub fn routes(state: AppState) -> Router<AppState> {
-    Router::new()
-        .route("/me", get(me))
-        .route_layer(from_fn_with_state(state, require_caller))
+    api(state).into_router()
+}
+
+#[derive(Deserialize)]
+struct NewName {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct NewEnvironment {
+    name: String,
+    kind: String,
+}
+
+fn status_name(status: MembershipStatus) -> &'static str {
+    match status {
+        MembershipStatus::Active => "active",
+        MembershipStatus::Suspended => "suspended",
+    }
 }
 
 /// The caller and the organizations it belongs to. This is how a client learns which
-/// organization ids it may work in; it needs no organization context itself.
+/// organization ids it may work in.
 async fn me(State(state): State<AppState>, caller: Caller) -> Result<impl IntoResponse, ApiError> {
     let user = caller.user;
     let ctx = RlsContext::identity(user.subject.clone(), user.id.0);
     let mut tx = begin(&state.pool, &ctx).await?;
-    let list = memberships::for_user(&mut tx, user.id).await?;
-    let memberships: Vec<_> = list
+    let memberships: Vec<Value> = memberships::for_user(&mut tx, user.id)
+        .await?
         .into_iter()
         .map(|m| {
             json!({
-                "id": m.id.0,
-                "organization_id": m.organization_id.0,
-                "status": match m.status {
-                    MembershipStatus::Active => "active",
-                    MembershipStatus::Suspended => "suspended",
-                },
+                "id": m.id.public(),
+                "organization_id": m.organization_id.public(),
+                "status": status_name(m.status),
             })
         })
         .collect();
     Ok(ok(json!({
-        "user": { "id": user.id.0, "display_name": user.display_name },
+        "user": { "id": user.id.public(), "display_name": user.display_name },
         "memberships": memberships,
     })))
+}
+
+/// Any signed-in user may start an organization and becomes its owner.
+async fn create_organization(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<NewName>,
+) -> Result<impl IntoResponse, ApiError> {
+    let name = clean_name(&body.name, 200)?;
+    let user = caller.user;
+    // The id is chosen here, so row-level security lets exactly this organization be written.
+    let organization = OrganizationId::new();
+    let ctx = RlsContext::member(
+        user.subject.clone(),
+        user.id.0,
+        TenantContext::from_authenticated(organization),
+    );
+    let mut tx = begin(&state.pool, &ctx).await?;
+    organizations::create(
+        &mut tx,
+        organization,
+        user.id,
+        &name,
+        Some(&current_request_id()),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        ok(json!({ "id": organization.public(), "name": name })),
+    ))
+}
+
+async fn get_organization(
+    State(state): State<AppState>,
+    tenant: Tenant,
+) -> Result<impl IntoResponse, ApiError> {
+    let mut tx = begin(&state.pool, &tenant.rls).await?;
+    let name = organizations::name(&mut tx, tenant.organization).await?;
+    Ok(ok(
+        json!({ "id": tenant.organization.public(), "name": name }),
+    ))
+}
+
+async fn list_workspaces(
+    State(state): State<AppState>,
+    tenant: Tenant,
+) -> Result<impl IntoResponse, ApiError> {
+    let mut tx = begin(&state.pool, &tenant.rls).await?;
+    let tree = resources::tree(&mut tx, tenant.organization).await?;
+    let visible = tenant.visible(&tree);
+    let items: Vec<Value> = hierarchy::workspaces(&mut tx, tenant.organization)
+        .await?
+        .into_iter()
+        .filter(|w| visible.contains(&w.id.0))
+        .map(|w| json!({ "id": w.id.public(), "name": w.name }))
+        .collect();
+    Ok(ok(items))
+}
+
+/// The workspace named by the path; the access layer has already found it.
+fn path_workspace(tenant: &Tenant) -> Result<WorkspaceId, ApiError> {
+    Ok(tenant
+        .resource
+        .workspace
+        .map(WorkspaceId)
+        .ok_or(AppError::NotFound)?)
+}
+
+fn path_project(tenant: &Tenant) -> Result<ProjectId, ApiError> {
+    Ok(tenant
+        .resource
+        .project
+        .map(ProjectId)
+        .ok_or(AppError::NotFound)?)
+}
+
+fn actor<'a>(caller: &Caller, request_id: &'a str) -> Actor<'a> {
+    Actor {
+        user: caller.user.id,
+        request_id: Some(request_id),
+    }
+}
+
+async fn create_workspace(
+    State(state): State<AppState>,
+    caller: Caller,
+    tenant: Tenant,
+    ApiJson(body): ApiJson<NewName>,
+) -> Result<impl IntoResponse, ApiError> {
+    let name = clean_name(&body.name, 200)?;
+    let request_id = current_request_id();
+    let mut tx = begin(&state.pool, &tenant.rls).await?;
+    let id = hierarchy::create_workspace(
+        &mut tx,
+        tenant.organization,
+        &name,
+        actor(&caller, &request_id),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        ok(json!({ "id": id.public(), "name": name })),
+    ))
+}
+
+async fn list_projects(
+    State(state): State<AppState>,
+    tenant: Tenant,
+) -> Result<impl IntoResponse, ApiError> {
+    let workspace = path_workspace(&tenant)?;
+    let mut tx = begin(&state.pool, &tenant.rls).await?;
+    let tree = resources::tree(&mut tx, tenant.organization).await?;
+    let visible = tenant.visible(&tree);
+    let items: Vec<Value> = hierarchy::projects(&mut tx, tenant.organization, workspace)
+        .await?
+        .into_iter()
+        .filter(|p| visible.contains(&p.id.0))
+        .map(|p| {
+            json!({ "id": p.id.public(), "workspace_id": p.workspace_id.public(), "name": p.name })
+        })
+        .collect();
+    Ok(ok(items))
+}
+
+async fn create_project(
+    State(state): State<AppState>,
+    caller: Caller,
+    tenant: Tenant,
+    ApiJson(body): ApiJson<NewName>,
+) -> Result<impl IntoResponse, ApiError> {
+    let name = clean_name(&body.name, 200)?;
+    let workspace = path_workspace(&tenant)?;
+    let request_id = current_request_id();
+    let mut tx = begin(&state.pool, &tenant.rls).await?;
+    let id = hierarchy::create_project(
+        &mut tx,
+        tenant.organization,
+        workspace,
+        &name,
+        actor(&caller, &request_id),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        ok(json!({ "id": id.public(), "workspace_id": workspace.public(), "name": name })),
+    ))
+}
+
+async fn list_environments(
+    State(state): State<AppState>,
+    tenant: Tenant,
+) -> Result<impl IntoResponse, ApiError> {
+    let project = path_project(&tenant)?;
+    let mut tx = begin(&state.pool, &tenant.rls).await?;
+    let tree = resources::tree(&mut tx, tenant.organization).await?;
+    let visible = tenant.visible(&tree);
+    let items: Vec<Value> = hierarchy::environments(&mut tx, tenant.organization, project)
+        .await?
+        .into_iter()
+        .filter(|e| visible.contains(&e.id.0))
+        .map(|e| environment_json(e.id.public(), project, &e.name, e.kind))
+        .collect();
+    Ok(ok(items))
+}
+
+fn environment_json(id: String, project: ProjectId, name: &str, kind: EnvironmentKind) -> Value {
+    json!({
+        "id": id,
+        "project_id": project.public(),
+        "name": name,
+        "kind": hierarchy::kind_name(kind),
+    })
+}
+
+async fn create_environment(
+    State(state): State<AppState>,
+    caller: Caller,
+    tenant: Tenant,
+    ApiJson(body): ApiJson<NewEnvironment>,
+) -> Result<impl IntoResponse, ApiError> {
+    let name = clean_name(&body.name, 100)?;
+    let kind = hierarchy::parse_kind(&body.kind).ok_or_else(|| {
+        crate::input::invalid("kind", "expected development, staging or production")
+    })?;
+    let project = path_project(&tenant)?;
+    let request_id = current_request_id();
+    let mut tx = begin(&state.pool, &tenant.rls).await?;
+    let id = hierarchy::create_environment(
+        &mut tx,
+        tenant.organization,
+        project,
+        &name,
+        kind,
+        actor(&caller, &request_id),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        ok(environment_json(id.public(), project, &name, kind)),
+    ))
 }

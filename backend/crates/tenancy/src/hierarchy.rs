@@ -2,24 +2,62 @@
 //! that include the organization, so a project can never point at another organization's
 //! workspace, even through a bug.
 
+use audit::{AuditEvent, Outcome};
 use authz::EnvironmentKind;
 use shared_kernel::{EnvironmentId, OrganizationId, ProjectId, WorkspaceId};
 use sqlx::PgConnection;
+use uuid::Uuid;
 
-use crate::TenancyError;
+use crate::{Actor, TenancyError};
+
+async fn audit_create(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+    actor: Actor<'_>,
+    action: &str,
+    resource_type: &str,
+    resource_id: Uuid,
+) -> Result<(), TenancyError> {
+    audit::record(
+        conn,
+        &AuditEvent {
+            organization_id: organization,
+            actor_type: "user",
+            actor_id: Some(actor.user.0),
+            action,
+            resource_type: Some(resource_type),
+            resource_id: Some(resource_id),
+            outcome: Outcome::Allowed,
+            request_id: actor.request_id,
+            detail: None,
+        },
+    )
+    .await?;
+    Ok(())
+}
 
 pub async fn create_workspace(
     conn: &mut PgConnection,
     organization: OrganizationId,
     name: &str,
+    actor: Actor<'_>,
 ) -> Result<WorkspaceId, TenancyError> {
     let id = WorkspaceId::new();
     sqlx::query("INSERT INTO workspaces (id, organization_id, name) VALUES ($1, $2, $3)")
         .bind(id.0)
         .bind(organization.0)
         .bind(name)
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+    audit_create(
+        conn,
+        organization,
+        actor,
+        "workspace.create",
+        "workspace",
+        id.0,
+    )
+    .await?;
     Ok(id)
 }
 
@@ -28,6 +66,7 @@ pub async fn create_project(
     organization: OrganizationId,
     workspace: WorkspaceId,
     name: &str,
+    actor: Actor<'_>,
 ) -> Result<ProjectId, TenancyError> {
     let id = ProjectId::new();
     sqlx::query(
@@ -37,8 +76,9 @@ pub async fn create_project(
     .bind(organization.0)
     .bind(workspace.0)
     .bind(name)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
+    audit_create(conn, organization, actor, "project.create", "project", id.0).await?;
     Ok(id)
 }
 
@@ -65,6 +105,7 @@ pub async fn create_environment(
     project: ProjectId,
     name: &str,
     kind: EnvironmentKind,
+    actor: Actor<'_>,
 ) -> Result<EnvironmentId, TenancyError> {
     let id = EnvironmentId::new();
     sqlx::query(
@@ -75,9 +116,108 @@ pub async fn create_environment(
     .bind(project.0)
     .bind(name)
     .bind(kind_name(kind))
-    .execute(conn)
+    .execute(&mut *conn)
+    .await?;
+    audit_create(
+        conn,
+        organization,
+        actor,
+        "environment.create",
+        "environment",
+        id.0,
+    )
     .await?;
     Ok(id)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Workspace {
+    pub id: WorkspaceId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Project {
+    pub id: ProjectId,
+    pub workspace_id: WorkspaceId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Environment {
+    pub id: EnvironmentId,
+    pub project_id: ProjectId,
+    pub name: String,
+    pub kind: EnvironmentKind,
+}
+
+/// Every workspace of the organization. The caller filters by what the user may see.
+pub async fn workspaces(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+) -> Result<Vec<Workspace>, TenancyError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM workspaces WHERE organization_id = $1 ORDER BY name, id",
+    )
+    .bind(organization.0)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name)| Workspace {
+            id: WorkspaceId(id),
+            name,
+        })
+        .collect())
+}
+
+pub async fn projects(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+    workspace: WorkspaceId,
+) -> Result<Vec<Project>, TenancyError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM projects
+          WHERE organization_id = $1 AND workspace_id = $2 ORDER BY name, id",
+    )
+    .bind(organization.0)
+    .bind(workspace.0)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name)| Project {
+            id: ProjectId(id),
+            workspace_id: workspace,
+            name,
+        })
+        .collect())
+}
+
+pub async fn environments(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+    project: ProjectId,
+) -> Result<Vec<Environment>, TenancyError> {
+    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT id, name, kind FROM environments
+          WHERE organization_id = $1 AND project_id = $2 ORDER BY name, id",
+    )
+    .bind(organization.0)
+    .bind(project.0)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, name, kind)| {
+            Some(Environment {
+                id: EnvironmentId(id),
+                project_id: project,
+                name,
+                kind: parse_kind(&kind)?,
+            })
+        })
+        .collect())
 }
 
 #[cfg(test)]

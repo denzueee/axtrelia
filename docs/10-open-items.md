@@ -12,6 +12,7 @@
 | 6 | Licence of the public repository (MIT, Apache-2.0, AGPL, source-available) | A public repo with no licence grants no rights; the choice shapes the business model | Undecided, `Cargo.toml` says UNLICENSED |
 | 7 | Target customer, pricing model, data residency, self-hosted licence | Shapes tenancy, retention and packaging | Undecided |
 | 8 | Cost model | Needs a workload model: devices, poll rate, executions per day, retention | Not produced |
+| 9 | Who may create organizations, and how many | Any signed-in user can create any number today, which invites abuse on a public deployment | Unlimited; add a quota or an operator approval before hosting it |
 
 ## Not verified in this pass
 

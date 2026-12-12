@@ -2,7 +2,7 @@
 
 The guide for building the web app. Pictures are in [design/exports](../design/exports), tokens in [design/tokens.json](../design/tokens.json), and the generator in [design/build.py](../design/build.py). The screens are a first pass `[rec]`: they have not been tested with users.
 
-Status of the backend behind them: only `GET /api/v1/me` exists. Every other call listed here is planned and its contract may still change.
+Status of the backend behind them: `GET /me` and the organization, workspace, project and environment calls exist (see 07). Every other call listed here is planned and its contract may still change.
 
 ## Rules for all screens
 
@@ -21,7 +21,7 @@ Status of the backend behind them: only `GET /api/v1/me` exists. Every other cal
 | # | Screen | Route | Permission | API calls |
 |---|---|---|---|---|
 | 01 | [Sign in](../design/exports/01-sign-in.png) | `/sign-in` | none | redirect to the identity provider, then `GET /me` |
-| 02 | [Projects](../design/exports/02-projects.png) | `/organizations/{org}` | `organization.view`; `workspace.create` and `project.create` for the two buttons | `GET /me`, `GET /organizations/{org}/workspaces`, `GET /workspaces/{ws}/projects`, `POST /organizations/{org}/workspaces`, `POST /workspaces/{ws}/projects` |
+| 02 | [Projects](../design/exports/02-projects.png) | `/organizations/{org}` | `organization.view`; `workspace.create` and `project.create` for the two buttons | `GET /me`, `GET` and `POST /organizations/{org}/workspaces`, `GET` and `POST /organizations/{org}/workspaces/{ws}/projects` |
 | 03 | [Connections](../design/exports/03-connections.png) | `/projects/{project}/connections` | `connection.view` | `GET /projects/{project}/connections` |
 | 04 | [New connection](../design/exports/04-new-connection.png) | `/projects/{project}/connections/new` | `organization.view`, `connection.create`, `connection.test` | `GET /connectors`, `POST /projects/{project}/connections/test`, `POST /projects/{project}/connections` |
 | 05 | [Workflow designer](../design/exports/05-workflow-designer.png) ([dark](../design/exports/09-workflow-designer-dark.png)) | `/projects/{project}/workflows/{workflow}` | `integration.design`, `integration.test`, `deployment.create` | `POST /workflows/{id}/versions`, `POST /workflows/{id}/test`, `POST /deployments` |

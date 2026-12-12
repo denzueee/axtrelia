@@ -133,11 +133,11 @@ async fn me_lists_only_the_callers_own_memberships() {
         .unwrap();
     let list = body["data"]["memberships"].as_array().unwrap();
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0]["organization_id"], ids[0].1.0.to_string());
+    assert_eq!(list[0]["organization_id"], ids[0].1.public());
     assert_eq!(list[0]["status"], "active");
     let text = body.to_string();
     assert!(
-        !text.contains(&ids[1].1.0.to_string()),
+        !text.contains(&ids[1].1.public()),
         "another organization leaked"
     );
 }

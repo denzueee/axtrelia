@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- Endpoints to create and read organizations, workspaces, projects and environments. Each route declares the access it requires and is enforced from that declaration; refusals are audited.
+- Workspace, project and environment creation is audited.
 - Design of the first slice: tokens for light and dark themes, a provisional mark, generated screens with a screen-by-screen guide, and a contrast check in CI.
 - `auth` crate: verifies OpenID Connect access tokens with asymmetric keys only, loaded from a JWKS document.
 - `GET /api/v1/me`: the authenticated caller and its memberships. Unauthenticated requests get `401` with `WWW-Authenticate: Bearer`.
@@ -15,6 +17,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - `audit` crate: append-only audit records written in the same transaction as the change.
 
 ### Changed
+- Ids in API responses are prefixed (`org_...`, `usr_...`), as the API conventions describe.
 - Database helpers moved to the `shared-infra` crate and the PostgreSQL test harness to `test-support`, so other crates can reuse them. Service behavior is unchanged. The lockfile picks up `tokio` 1.54.2 and the unused test-container dependencies were removed from `control-api`.
 
 ## [0.1.0] - 2026-12-12
