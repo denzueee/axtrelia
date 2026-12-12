@@ -598,6 +598,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "workflows",
  "zeroize",
 ]
 

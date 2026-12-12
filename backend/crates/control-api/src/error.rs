@@ -121,7 +121,7 @@ impl From<sqlx::Error> for ApiError {
 
 /// A database that cannot be reached is a retryable 503, matching `/readyz`. Anything else is
 /// a fault in the service.
-fn database_error(error: sqlx::Error) -> AppError {
+pub(crate) fn database_error(error: sqlx::Error) -> AppError {
     let unreachable = match &error {
         sqlx::Error::Io(_)
         | sqlx::Error::Tls(_)
