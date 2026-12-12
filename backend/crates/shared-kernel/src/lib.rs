@@ -76,6 +76,7 @@ uuid_id!(DataPointId, "dpt");
 uuid_id!(WorkflowId, "wfl");
 uuid_id!(ExecutionId, "exe");
 uuid_id!(EventId, "evt");
+uuid_id!(DeliveryId, "dlv");
 
 /// Proof of which tenant a piece of work belongs to.
 /// Built only from an authenticated credential or a runtime job, never from request input.
