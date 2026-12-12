@@ -16,6 +16,14 @@
 | 10 | How people join an organization | Today an admin adds an existing user by the id the person reads from `GET /me`, without that person's consent. Invitations need verified email and a delivery channel | Add by id until invitations are designed |
 | 11 | Which identity provider a hosted deployment runs | Operating cost, MFA and account recovery were not compared; bundling one in a product makes its licence matter | Keycloak, the tested reference ([note](research/2026-12-12-idp-comparison.md)) |
 
+## Recorded without asking (M9)
+
+- Credentials are not sent to edge runtimes, so a connection that has some cannot be used there. Delivering a secret needs encryption to the runtime's key.
+- Workflows are in the bundle but a runtime does not run them. There is no trigger or schedule in the cloud engine either.
+- The control plane's signing key is a file. A key service, rotation of that key and a way for runtimes to move to a new one are not built.
+- No retention for `runtime_readings`, and no screen to chart them; both wait for the workload model (item 8).
+- The runtime pins the control plane's key at enrolment over whatever address it was given. Use HTTPS there.
+
 ## Not verified in this pass
 
 OWASP API Security Top 10, SAMM, NIST and IEC 62443 content; ASVS requirement text and chapter count; tokio-modbus release cadence; Wasmtime security page and real async-host cost; Temporal Rust SDK maturity; competitor features, licences and prices; notification provider limits (Telegram, Discord, WhatsApp, SMTP, Slack, Teams); MiniJinja safety properties; Cedar, OpenFGA and Casbin fit; FigCraft MCP tool list.

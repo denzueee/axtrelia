@@ -107,9 +107,9 @@ Defaults to confirm with owner and customers: raw payloads short, canonical tele
 
 SQLx migrations, forward-only, one per change, reviewed with the permission and RLS checklist. A CI test applies all migrations to an empty database and asserts every table with `organization_id` has RLS forced. Backups: managed PostgreSQL point-in-time recovery; restore drill before first customer. `[poc]`
 
-## Implemented so far (migrations 0001 to 0007)
+## Implemented so far (migrations 0001 to 0008)
 
-Tables: `organizations`, `audit_log`, `users`, `memberships`, `role_bindings`, `workspaces`, `projects`, `environments`, `connections`, `connection_secrets`, `assets`, `data_points`, `workflows`, `workflow_versions`, `deployments`, `executions`, `execution_steps`, `deliveries`. All have forced row-level security (a test fails the build otherwise).
+Tables: `organizations`, `audit_log`, `users`, `memberships`, `role_bindings`, `workspaces`, `projects`, `environments`, `connections`, `connection_secrets`, `assets`, `data_points`, `workflows`, `workflow_versions`, `deployments`, `executions`, `execution_steps`, `deliveries`, `runtimes`, `runtime_readings`. All have forced row-level security (a test fails the build otherwise).
 
 Three transaction-local settings, all set by the server and never copied from a request:
 
@@ -133,3 +133,5 @@ Deviations from the sketch above:
 - `audit_log` is append-only for the application role (no UPDATE or DELETE grant).
 - A connection belongs to an environment, not to a project: production credentials are then separate records, and a grant limited to non-production cannot reach them. The connector catalogue is code, so there is no `connector_installs` table yet.
 - Changing a connection's settings requires its credentials to be sent again, so stored ones cannot be pointed at another server.
+- A runtime (`runtimes`) belongs to an environment and is `pending` (token made, not used), `active` (enrolled, with its 32-byte public key) or `revoked`. Only the SHA-256 of the enrolment token is kept, and the row is cleared when the token is used. `last_seen_at`, `bundle_sequence`, `buffered` and `dropped` are what the runtime last said about itself. Names are unique per environment.
+- `runtime_readings` keeps one row per `(organization, runtime, key)`: the key is made on the device, so a batch sent twice stores nothing twice. Nothing trims it yet (see 10).
