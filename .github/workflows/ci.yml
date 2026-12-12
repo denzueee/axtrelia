@@ -44,6 +44,11 @@ jobs:
       - uses: actions/checkout@v4
       # WCAG contrast of the colour tokens, in both themes.
       - run: python3 design/check_tokens.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Opens every screen of the mockup in a real browser and uses its controls.
+      - run: node design/mockup/check.mjs
 
   supply-chain:
     runs-on: ubuntu-latest
