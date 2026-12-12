@@ -2,7 +2,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use control_api::config::{MigrateConfig, ServeConfig};
-use control_api::{AppState, db, router};
+use control_api::{AppState, db, registry, router};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -52,13 +52,12 @@ async fn serve() -> Result<(), String> {
         .await
         .map_err(|e| format!("bind: {e}"))?;
     tracing::info!(addr = %cfg.bind_addr, "listening");
-    axum::serve(
-        listener,
-        router(AppState::new(pool, Arc::new(authenticator))),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await
-    .map_err(|e| format!("server: {e}"))
+    let connectors = registry::connectors().map_err(|e| format!("connector registry: {e}"))?;
+    let state = AppState::new(pool, Arc::new(authenticator)).with_connectors(connectors);
+    axum::serve(listener, router(state))
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .map_err(|e| format!("server: {e}"))
 }
 
 /// Resolves on Ctrl-C or, on Unix, on SIGTERM (what containers and orchestrators send).

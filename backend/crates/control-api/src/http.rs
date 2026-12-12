@@ -8,6 +8,7 @@ use axum::http::{HeaderValue, header::HeaderName};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use connector_sdk::Connector;
 use serde_json::json;
 use shared_kernel::{AppError, prefixed_id};
 use sqlx::PgPool;
@@ -18,6 +19,8 @@ use crate::error::{ApiError, REQUEST_ID, ok};
 pub struct AppState {
     pub pool: PgPool,
     pub authenticator: Arc<dyn Authenticator>,
+    /// What the catalogue offers; see [`crate::registry`].
+    pub connectors: Arc<[Arc<dyn Connector>]>,
     /// Upper bound for the readiness probe, so it answers even when the database hangs.
     pub ready_timeout: Duration,
 }
@@ -27,8 +30,14 @@ impl AppState {
         Self {
             pool,
             authenticator,
+            connectors: Arc::new([]),
             ready_timeout: Duration::from_secs(2),
         }
+    }
+
+    pub fn with_connectors(mut self, connectors: Vec<Arc<dyn Connector>>) -> Self {
+        self.connectors = connectors.into();
+        self
     }
 
     pub fn with_ready_timeout(mut self, timeout: Duration) -> Self {

@@ -507,6 +507,8 @@ dependencies = [
  "auth",
  "authz",
  "axum",
+ "connector-rest",
+ "connector-sdk",
  "http-body-util",
  "jsonwebtoken",
  "reqwest",
