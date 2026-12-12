@@ -17,7 +17,7 @@ Physical topology (site, building, floor, area, asset, device, data point) is a 
 | Resource | Owner level | Shared down | Shared across |
 |---|---|---|---|
 | Connector install | organization | all workspaces | no |
-| Connection | project (default) | no | another project only by explicit share grant, recorded in audit |
+| Connection | environment | no | another environment only by explicit share grant, recorded in audit (not built) |
 | Secret | environment | no | no |
 | Notification provider config | organization or project | inherited by default | mandatory org policies cannot be overridden below |
 | Workflow | project | no | sub-workflow reference needs a grant |
