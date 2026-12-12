@@ -5,6 +5,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- A development Keycloak (`docker compose --profile idp up -d`) and an end-to-end test proving that its access tokens sign in while ID, refresh and wrong-audience tokens are refused. Keycloak is the reference identity provider; no code is specific to it.
 - Endpoints to list, add, suspend and reactivate members and to grant and revoke roles. Nobody can hand out or take away access they do not hold, or change their own.
 - Endpoints to create and read organizations, workspaces, projects and environments. Each route declares the access it requires and is enforced from that declaration; refusals are audited.
 - Workspace, project and environment creation is audited.
