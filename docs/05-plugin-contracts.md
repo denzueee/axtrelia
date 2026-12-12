@@ -81,9 +81,9 @@ Writes (`kind: "write"`) are decided by the host, never by the adapter:
 
 `connectors/rest`. Operations: `get` (read) and `send` (write: POST, PUT, PATCH, DELETE).
 
-- Authentication: none, bearer token, basic, or an API key in a named header. Credentials over plain `http` are refused unless the connection may use private egress.
-- A path is appended to the base URL and cannot leave it. Redirects are not followed; answers are limited to 1 MiB.
-- `send` accepts an `idempotency_key`, sent as `Idempotency-Key`. Without one, a failed POST or PATCH is not marked retryable, because repeating it may repeat the effect.
+- Authentication: none, bearer token, basic, or an API key in a named header. Credentials over plain `http` need private egress, and then only private addresses are dialled.
+- A path is appended to the base URL and cannot leave it; dot segments, encoded separators and `..;` are refused. Redirects are not followed; answers are limited to 1 MiB.
+- `send` accepts an `idempotency_key`, sent as `Idempotency-Key`. Without one, a failed POST or PATCH is not marked retryable, because repeating it may repeat the effect; the host applies the same rule to any write it cuts off at the deadline.
 - Extra headers may not be the reserved ones or look like a credential. Secrets of six characters or more are blanked out of answers that repeat them.
 
 ## Notification provider trait
