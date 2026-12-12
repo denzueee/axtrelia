@@ -17,7 +17,8 @@ Design and decisions live in `docs/` (start at [docs/README.md](docs/README.md))
 - Integration tests start PostgreSQL through testcontainers, so Docker must be running. Use `test_support::TestDb` (dev-dependency): it applies the migrations as an owner role and hands back a pool for the restricted application role, so row-level security is really exercised.
 - Sign-in against a real provider: `cargo test -p control-api --test e2e_keycloak -- --ignored`. CI runs it as its own job. Run it when token verification or `infra/keycloak` changes. The Keycloak version is pinned in both `compose.yaml` and `test-support`.
 - Local database for manual work: `docker compose up -d postgres`. Add `--profile idp` for a development identity provider.
-- Frontend (when it exists): `pnpm lint && pnpm typecheck && pnpm test`, end-to-end with `pnpm e2e`.
+- Web app, in `frontend/`: `pnpm lint && pnpm typecheck && pnpm test && pnpm build`. End-to-end, with the compose stack up: `pnpm e2e`. It drives a real browser through the real service and scans each screen for accessibility problems in both themes; a new screen joins that journey.
+- Versions in `frontend/package.json` are exact. Change one on purpose, with the lockfile in the same commit.
 
 ## Tests
 

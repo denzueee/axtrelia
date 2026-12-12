@@ -21,6 +21,30 @@
       ]
     },
     {
+      "clientId": "axtrelia-web",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://127.0.0.1:20081/*"],
+      "webOrigins": ["http://127.0.0.1:20081"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://127.0.0.1:20081/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "axtrelia-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "axtrelia-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "unrelated-app",
       "publicClient": true,
       "standardFlowEnabled": false,

@@ -68,6 +68,24 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 | 18 | [Audit log](../design/exports/18-audit-log.png) | `/audit` | `audit.view` | `GET /audit-events` |
 | 19 | [Settings](../design/exports/19-settings.png) | `/settings` | `organization.manage`; `project.manage` for environments | built: `GET`, `POST /organizations/{org}/projects/{project}/environments`; planned: rename and delete |
 
+## Built in the web app
+
+`frontend/` has screens 02, 04, 14 and 15, plus editing and deleting a connection, which the mockup does not draw. The other menu entries appear when the backend has their data.
+
+| Route | Screen |
+|---|---|
+| `/sign-in`, `/callback` | sign-in with the identity provider (authorization code with PKCE) |
+| `/` | opens the first project the caller can see, or onboarding |
+| `/welcome` | create an organization, or finish one that has no project |
+| `/o/{org}/p/{project}/e/{env}/connections` | list, test, delete |
+| `.../connections/new`, `.../connections/{connection}` | create and edit |
+
+The app opens a staging environment first and never production by default. Stored credentials are not sent to changed settings: the form asks for them again, as the API requires.
+
+### Serving it
+
+The app is static files and expects the API on its own origin under `/api`, so no cross-origin rules are needed. A reverse proxy must send `/api` to control-api, serve `index.html` for unknown paths, and serve a `config.json` with the installation's `issuer` and public `clientId`. The built page carries a content security policy that allows scripts only from the app; set the remaining security headers (`frame-ancestors`, `Strict-Transport-Security`, `X-Content-Type-Options`) on the proxy, since a `<meta>` tag cannot. Register `<origin>/*` as redirect URI for a public client that requires PKCE, and give its tokens the API audience.
+
 ## Themes
 
 Light is the default and [dark](../design/exports/20-dashboard-dark.png) follows the system. Three other accents are drawn on the dashboard so one can be chosen: [ember](../design/exports/21-dashboard-ember.png), [violet](../design/exports/22-dashboard-violet.png) and [ink](../design/exports/23-dashboard-ink.png). The one that is not chosen is removed from the tokens.
@@ -97,6 +115,7 @@ Light is the default and [dark](../design/exports/20-dashboard-dark.png) follows
 1. 07 says executions are read with `workflow.execute` or a "read scope" and alerts are handled with an "operator scope", but the catalogue in 04 and the `authz` crate has neither scope. Screens 08, 11 and 12 need both to be defined first, in one place.
 2. The Dashboard, Devices and Device screens need reading history, which no endpoint in 07 provides yet.
 3. Renaming and deleting an organization are drawn in Settings and have no endpoint.
+4. The app cannot ask what the caller is allowed to do, so it shows every control and reports the `403`. Hiding controls needs the effective permissions for a scope, from `GET /me` or an endpoint of their own.
 
 ## Not designed yet
 
