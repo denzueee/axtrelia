@@ -45,7 +45,7 @@ Each row becomes a work item with owner and evidence when its module is built. R
 
 Never in frontend bundles, logs, workflow definitions, repository files, or API responses. Write-only through the API; the UI shows masked metadata (name, version, last rotated). Rotation creates a new version; the runtime resolves by reference at use time.
 
-Stored form (`secrets` crate): envelope encryption with XChaCha20-Poly1305. Each value has its own random data key, and that key is wrapped by a master key; both layers are bound to the organization, the owning record, the name and the version, so a row moved elsewhere does not open. Master keys are `id:base64` lines in a key file: the first encrypts, the rest only decrypt, so a new key is added on top and values are re-encrypted as they are rotated.
+Stored form (`secrets` crate): envelope encryption with XChaCha20-Poly1305. Each value has its own random data key, and that key is wrapped by a master key; both layers are bound to the organization, the owning record, the name and the version, so a row moved elsewhere does not open. Master keys are `id:base64` lines in a key file: the first encrypts, the rest only decrypt, so a new key is added on top and values move to it when they are next written. An old key must stay in the file until no stored `key_id` names it; a job that re-wraps the data keys, needed to retire a leaked key, is not built.
 
 Residual risk, until a key management service wraps the data keys: whoever can read the key file and the database can read every secret. The key file must live apart from database backups.
 
