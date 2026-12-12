@@ -80,7 +80,12 @@
       "api_key": { "type": "string", "title": "API key", "minLength": 1, "x-secret": true }
     }
   },
-  "ui_schema": {},
+  "ui_schema": {
+    "order": {
+      "config": ["base_url", "auth_type", "api_key_header", "headers", "health_path"],
+      "auth": ["username", "password", "token", "api_key"]
+    }
+  },
   "required_permissions": ["connection.test"],
   "network": { "egress": "private-allowed" },
   "security": { "writes": "policy" },

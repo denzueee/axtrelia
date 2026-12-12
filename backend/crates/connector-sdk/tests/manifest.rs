@@ -180,3 +180,18 @@ fn a_missing_or_unknown_setting_is_named() {
         .unwrap_err();
     assert!(error.0[0].field.len() < 100);
 }
+
+#[test]
+fn a_field_order_names_every_field_once() {
+    parse(|m| m["ui_schema"] = json!({ "order": { "config": ["target"], "auth": ["token"] } }))
+        .unwrap();
+    for order in [
+        json!([]),
+        json!(["target", "target"]),
+        json!(["other"]),
+        json!([1]),
+        json!("target"),
+    ] {
+        refused(|m| m["ui_schema"] = json!({ "order": { "config": order } }));
+    }
+}

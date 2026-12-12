@@ -8,6 +8,7 @@ pub mod caller;
 pub mod error;
 pub mod http;
 pub mod input;
+pub mod registry;
 pub mod v1;
 
 pub use http::{AppState, router};

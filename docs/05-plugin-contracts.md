@@ -33,7 +33,7 @@ Contracts are `[rec]` and version 0. They freeze only after the first vertical s
 }
 ```
 
-`config_schema`, `auth_schema` and operation schemas are JSON Schema (draft 2020-12). The web app renders forms only from these schemas; no connector-specific form code lives in the frontend.
+`config_schema`, `auth_schema` and operation schemas are JSON Schema (draft 2020-12). The web app renders forms only from these schemas; no connector-specific form code lives in the frontend. JSON objects carry no order, so `ui_schema.order.config` and `.auth` list the fields in the order a form shows them.
 
 A manifest is checked when it is loaded (`connector-sdk`), and these are refused:
 
@@ -122,4 +122,4 @@ Templates use a sandboxed engine without custom functions or I/O (candidate: Min
 
 `provider-sdk` gets the same treatment when it is built (M6): message validation, `test`, state mapping, idempotent `send` with one key.
 
-A plugin that fails the suite must not be registered; the registry test runs the suite over every registered plugin.
+A plugin that fails the suite must not be registered. Each one runs the suite in its own tests, where its stand-in target lives; the registry test fails for a registered connector that does not.

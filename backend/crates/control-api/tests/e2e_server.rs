@@ -173,3 +173,50 @@ async fn me_refuses_missing_expired_and_foreign_tokens() {
         .unwrap();
     assert_eq!(users, 0, "a refused token must not create a user");
 }
+
+#[tokio::test]
+async fn a_member_reads_the_connector_catalogue() {
+    let db = TestDb::start().await;
+    let idp = TestIdp::new();
+    let state = AppState::new(db.app.clone(), idp.authenticator())
+        .with_connectors(control_api::registry::connectors().unwrap());
+    let base = spawn(state).await;
+    let client = reqwest::Client::new();
+    let token = idp.token("sub-ada", "Ada Lovelace");
+
+    let org: Value = client
+        .post(format!("{base}/api/v1/organizations"))
+        .bearer_auth(&token)
+        .json(&serde_json::json!({ "name": "Plant" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let url = format!(
+        "{base}/api/v1/organizations/{}/connectors",
+        org["data"]["id"].as_str().unwrap()
+    );
+    let catalogue: Value = client
+        .get(&url)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    let rest = catalogue["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|connector| connector["id"] == "rest")
+        .expect("the REST connector is listed");
+    assert_eq!(rest["operations"][0]["id"], "get");
+    // Enough to draw the form, with the secret fields marked.
+    assert_eq!(rest["config_schema"]["required"][0], "base_url");
+    assert_eq!(rest["auth_schema"]["properties"]["token"]["x-secret"], true);
+    assert_eq!(rest["ui_schema"]["order"]["config"][0], "base_url");
+}
