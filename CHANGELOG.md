@@ -4,6 +4,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Added
+- `secrets` crate: envelope encryption for stored credentials, bound to where each value belongs, with a key file that supports rotation.
+
 ## [0.3.0] - 2026-12-12
 
 Milestone M2: the plugin contract and the first connector.
