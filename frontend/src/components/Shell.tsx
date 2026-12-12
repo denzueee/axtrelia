@@ -1,5 +1,13 @@
 /** The frame of every signed-in screen: where you are, and in which environment. */
-import { Link, NavLink, Outlet, useNavigate, useOutletContext, useParams } from "react-router";
+import {
+  Link,
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from "react-router";
 
 import {
   type Environment,
@@ -12,6 +20,7 @@ import {
 } from "../lib/tenant.ts";
 import { useLoad } from "../lib/useLoad.ts";
 import { useServices } from "../services.ts";
+import { devicesPath } from "../lib/devices.ts";
 import { ErrorNotice, Loading, Logo } from "./ui.tsx";
 
 export interface Tenant {
@@ -25,6 +34,8 @@ export const useTenant = () => useOutletContext<Tenant>();
 export function Shell() {
   const { api, auth } = useServices();
   const navigate = useNavigate();
+  // Switching environment keeps the section you are in.
+  const inDevices = useLocation().pathname.split("/")[7] === "devices";
   const { org = "", project: projectId = "", env = "" } = useParams();
   const load = useLoad(`${org}/${projectId}`, async () => {
     const [{ me, organizations }, tree, environments] = await Promise.all([
@@ -95,6 +106,8 @@ export function Shell() {
         </div>
         <p className="group">Build</p>
         <NavLink to={connectionsPath(org, project.id, environment.id)}>Connections</NavLink>
+        <p className="group">Monitor</p>
+        <NavLink to={devicesPath(org, project.id, environment.id)}>Devices</NavLink>
         <div className="user">
           <span>{me.user.display_name ?? "Signed in"}</span>
           <button type="button" className="button button-nav" onClick={() => void auth.signOut()}>
@@ -111,7 +124,11 @@ export function Shell() {
             Environment
             <select
               value={environment.id}
-              onChange={(event) => navigate(connectionsPath(org, project.id, event.target.value))}
+              onChange={(event) =>
+                navigate(
+                  (inDevices ? devicesPath : connectionsPath)(org, project.id, event.target.value),
+                )
+              }
             >
               {environments.map((e) => (
                 <option key={e.id} value={e.id}>
