@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
+Milestone M3: secrets, connections and the first web app.
+
 ### Added
 - Web app: sign-in with PKCE, onboarding, and connections (list, test, create, edit, delete) with forms drawn from connector manifests, checked by browser tests against the running system.
 - Public client `axtrelia-web` in the development identity provider.
@@ -61,7 +65,8 @@ Milestone M1: tenancy and access control.
 - CI: format, clippy, tests (unit, integration on PostgreSQL in Docker, end-to-end) and a `cargo-deny` supply-chain check.
 - Local development database and role setup (`compose.yaml`, `infra/`).
 
-[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/denzueee/axtrelia/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/denzueee/axtrelia/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/denzueee/axtrelia/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/denzueee/axtrelia/releases/tag/v0.1.0
