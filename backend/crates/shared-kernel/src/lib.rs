@@ -123,6 +123,9 @@ pub enum AppError {
     NotFound,
     #[error("conflict: {0}")]
     Conflict(String),
+    /// Too many of this kind of request; try again later.
+    #[error("rate limited")]
+    RateLimited,
     #[error("payload too large")]
     PayloadTooLarge,
     #[error("unsupported media type")]
@@ -141,6 +144,7 @@ impl AppError {
             Self::PermissionDenied => "PERMISSION_DENIED",
             Self::NotFound => "NOT_FOUND",
             Self::Conflict(_) => "CONFLICT",
+            Self::RateLimited => "RATE_LIMITED",
             Self::PayloadTooLarge => "PAYLOAD_TOO_LARGE",
             Self::UnsupportedMediaType => "UNSUPPORTED_MEDIA_TYPE",
             Self::Unavailable(_) => "SERVICE_UNAVAILABLE",
@@ -155,6 +159,7 @@ impl AppError {
             Self::PermissionDenied => 403,
             Self::NotFound => 404,
             Self::Conflict(_) => 409,
+            Self::RateLimited => 429,
             Self::PayloadTooLarge => 413,
             Self::UnsupportedMediaType => 415,
             Self::Unavailable(_) => 503,
@@ -170,6 +175,7 @@ impl AppError {
             Self::PermissionDenied => "You do not have permission to do this.".into(),
             Self::NotFound => "The resource was not found.".into(),
             Self::Conflict(m) => m.clone(),
+            Self::RateLimited => "Too many requests. Try again in a moment.".into(),
             Self::PayloadTooLarge => "The request body is too large.".into(),
             Self::UnsupportedMediaType => "Send the body as application/json.".into(),
             Self::Unavailable(_) => "The service is temporarily unavailable.".into(),
