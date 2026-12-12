@@ -32,5 +32,6 @@ No performance number, certification, provider limit or compatibility claim in t
 | [09-implementation-plan.md](09-implementation-plan.md) | Milestones, first vertical slice, acceptance criteria |
 | [10-open-items.md](10-open-items.md) | Decisions the owner must make, spikes, blocked work |
 | [11-ui-screens.md](11-ui-screens.md) | Screens of the first slice: routes, permissions, API calls, behaviour |
+| [12-demo.md](12-demo.md) | The first slice step by step: device, workflow, ticket and chat |
 
 Research trail: [research/](research/).
