@@ -522,6 +522,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "connector-modbus-tcp"
+version = "0.1.0"
+dependencies = [
+ "connector-sdk",
+ "modbus-sim",
+ "net-guard",
+ "serde_json",
+ "shared-kernel",
+ "tokio",
+]
+
+[[package]]
 name = "connector-rest"
 version = "0.1.0"
 dependencies = [
@@ -564,10 +576,12 @@ dependencies = [
  "authz",
  "axum",
  "connections",
+ "connector-modbus-tcp",
  "connector-rest",
  "connector-sdk",
  "http-body-util",
  "jsonwebtoken",
+ "modbus-sim",
  "reqwest",
  "secrets",
  "serde",
@@ -2044,6 +2058,13 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "modbus-sim"
+version = "0.1.0"
+dependencies = [
+ "tokio",
 ]
 
 [[package]]

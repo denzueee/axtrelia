@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-default-members = ["backend/crates/shared-kernel", "backend/crates/authz", "backend/crates/shared-infra", "backend/crates/control-api", "backend/crates/audit", "backend/crates/tenancy", "backend/crates/auth", "backend/crates/connector-sdk", "backend/crates/net-guard", "backend/crates/connectors/rest", "backend/crates/secrets", "backend/crates/connections"]
-members = ["backend/crates/shared-kernel", "backend/crates/control-api", "backend/crates/authz", "backend/crates/shared-infra", "backend/crates/test-support", "backend/crates/audit", "backend/crates/tenancy", "backend/crates/auth", "backend/crates/connector-sdk", "backend/crates/net-guard", "backend/crates/connectors/rest", "backend/crates/secrets", "backend/crates/connections"]
+default-members = ["backend/crates/shared-kernel", "backend/crates/authz", "backend/crates/shared-infra", "backend/crates/control-api", "backend/crates/audit", "backend/crates/tenancy", "backend/crates/auth", "backend/crates/connector-sdk", "backend/crates/net-guard", "backend/crates/connectors/rest", "backend/crates/connectors/modbus-tcp", "backend/crates/secrets", "backend/crates/connections"]
+members = ["backend/crates/shared-kernel", "backend/crates/control-api", "backend/crates/authz", "backend/crates/shared-infra", "backend/crates/test-support", "backend/crates/audit", "backend/crates/tenancy", "backend/crates/auth", "backend/crates/connector-sdk", "backend/crates/net-guard", "backend/crates/connectors/rest", "backend/crates/connectors/modbus-tcp", "backend/crates/secrets", "backend/crates/connections", "backend/crates/modbus-sim"]
 
 [workspace.package]
 edition = "2024"

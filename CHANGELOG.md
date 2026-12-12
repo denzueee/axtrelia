@@ -4,6 +4,12 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Added
+- Modbus TCP connector: reads coils, discrete inputs, holding and input registers, decodes 16 and 32-bit integers and floats in any byte and word order, and cannot write. Only private addresses are dialled.
+- `modbus-sim`: a Modbus device in memory, with faults on demand, for tests and demonstrations.
+- `net_guard::connect_tcp`: TCP connections through the same address guard as HTTP.
+- The web app shows the Modbus form, drawn from its manifest like every other.
+
 ## [0.4.0] - 2026-12-12
 
 Milestone M3: secrets, connections and the first web app.

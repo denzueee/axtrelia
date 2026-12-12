@@ -25,7 +25,14 @@ pub fn test_keyring() -> Keyring {
 
 pub fn loopback_connectors() -> Vec<Arc<dyn Connector>> {
     let loopback: std::net::IpAddr = "127.0.0.1".parse().unwrap();
-    vec![Arc::new(RestConnector::new().unwrap().allowing([loopback]))]
+    vec![
+        Arc::new(RestConnector::new().unwrap().allowing([loopback])),
+        Arc::new(
+            connector_modbus_tcp::ModbusTcpConnector::new()
+                .unwrap()
+                .allowing([loopback]),
+        ),
+    ]
 }
 
 pub struct Api {

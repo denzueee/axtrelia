@@ -5,5 +5,8 @@ use std::sync::Arc;
 use connector_sdk::{Connector, ManifestError};
 
 pub fn connectors() -> Result<Vec<Arc<dyn Connector>>, ManifestError> {
-    Ok(vec![Arc::new(connector_rest::RestConnector::new()?)])
+    Ok(vec![
+        Arc::new(connector_rest::RestConnector::new()?),
+        Arc::new(connector_modbus_tcp::ModbusTcpConnector::new()?),
+    ])
 }

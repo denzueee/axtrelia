@@ -68,7 +68,7 @@ pub trait Session: Send + Sync {
 }
 ```
 
-`ConnectCtx` carries the tenant, the connection's credentials already resolved, and the egress the connection is allowed. `OpCtx` carries the tenant, a cancellation token and a deadline. `subscribe`, for polling and push, is added with the Modbus connector (M4); metrics and tracing handles with the runtime.
+`ConnectCtx` carries the tenant, the connection's credentials already resolved, and the egress the connection is allowed. `OpCtx` carries the tenant, a cancellation token and a deadline. Polling is the runtime's job (M5): it calls a read operation on a schedule, so no `subscribe` exists in the trait yet. It is added when a push source needs it. Metrics and tracing handles come with the runtime.
 
 Hosts call adapters only through `connector_sdk::host`, which validates settings before connecting, refuses undeclared operations, checks input and output against the schemas, cuts a call off at the deadline or on cancellation, never gives a public-only connector private egress, and closes a session even after a cancelled call. Retry, backoff and circuit breaking will wrap the same calls (M5); adapters do not implement them.
 
@@ -89,6 +89,17 @@ Writes (`kind: "write"`) are decided by the host, never by the adapter:
 - A path is appended to the base URL and cannot leave it; dot segments, encoded separators and `..;` are refused. Redirects are not followed; answers are limited to 1 MiB.
 - `send` accepts an `idempotency_key`, sent as `Idempotency-Key`. Without one, a failed POST or PATCH is not marked retryable, because repeating it may repeat the effect; the host applies the same rule to any write it cuts off at the deadline.
 - Extra headers may not be the reserved ones or look like a credential. Secrets of six characters or more are blanked out of answers that repeat them.
+
+## Modbus TCP connector (built)
+
+`connectors/modbus-tcp`, category `industrial`, no write operation and no credentials. One operation, `read_registers`: `table` (`holding`, `input`, `coils`, `discrete`), `address`, `count`, and optionally `data_type` (`u16`, `i16`, `u32`, `i32`, `f32`), `byte_order`, `word_order`, `scale`, `offset`.
+
+- Settings: `host`, `port` (502), `unit_id` (1) and `timeout_ms` (3000). Only private addresses are dialled, and only where the installation allows private egress.
+- A request asks for at most 125 registers or 2000 bits and may not pass address 65535. The device never sees anything else.
+- Raw words are always returned. With a `data_type`, `values` holds the decoded numbers, `value * scale + offset`; a value that is not a number (a float NaN) is `null`. Devices lay 32-bit values out in four ways, so both orders are chosen per read: with `0x12345678`, `big`/`big` is `1234 5678`, `big` bytes with `little` words is `5678 1234`, and `little` bytes swaps the two bytes of each register. A wrong guess is silent, which is why the settings are explicit.
+- One connection is kept and requests go one at a time. A call that is cut off drops the connection, so a late answer can never be taken for the next one. A connection the device closed while idle is replaced once, since a read changes nothing.
+- A device's exception answers map to the shared taxonomy and keep the code as the status: 1 `unsupported_operation`, 2 and 3 `schema`, 4 `internal`, 5 and 6 `rate_limited` (retryable), 10 and 11 `network` (retryable), anything else `protocol`. Health means a Modbus server answered, an exception included.
+- `modbus-sim` is the stand-in: a device in memory that can fall silent, hang up, send garbage, answer for another transaction or unit, send short data or a given exception. It refuses every write and keeps what it was asked.
 
 ## Notification provider trait
 

@@ -502,3 +502,45 @@ async fn without_a_key_file_nothing_is_stored() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert_eq!(api.get("ada", &path).await.1["data"], json!([]));
 }
+
+#[tokio::test]
+async fn a_modbus_device_is_connected_and_tested_through_the_api() {
+    let api = api().await;
+    let t = api.tenant("ada").await;
+    let path = connections(&api, &t, "test", "staging").await;
+    let sim = modbus_sim::Simulator::start(1).await.unwrap();
+    let config = json!({ "host": "127.0.0.1", "port": sim.port(), "timeout_ms": 300 });
+    let body = json!({ "name": "Chiller", "connector_id": "modbus-tcp", "config": config });
+
+    // Settings that were not saved are tested first, then saved.
+    let (status, result) = api.post("ada", &format!("{path}/test"), body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["data"]["ok"], true, "{result}");
+    let (status, created) = api.post("ada", &path, body.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["data"]["id"].as_str().unwrap();
+    assert_eq!(created["data"]["writes"], false);
+
+    // A silent device is a failed test, not a failed request.
+    sim.fault(modbus_sim::Fault::Silent);
+    let (status, result) = api
+        .post("ada", &format!("{path}/{id}/test"), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["data"]["ok"], false);
+    assert_eq!(result["data"]["error_class"], "timeout");
+
+    // The device is never written to, however the test went.
+    assert!(sim.requests().iter().all(|seen| seen.function <= 4));
+
+    // There is nothing to sign in to, so a credential is refused.
+    let mut with_secret = body.clone();
+    with_secret["credentials"] = json!({ "password": "not-used" });
+    let (status, _) = api.post("ada", &path, with_secret).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // An address that is never reachable is refused when the settings are saved.
+    let mut metadata = body;
+    metadata["config"]["host"] = json!("169.254.169.254");
+    let (status, _) = api.post("ada", &path, metadata).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
