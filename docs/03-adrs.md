@@ -21,7 +21,8 @@ Format: context, decision, alternatives, consequences, status. Status: **accepte
 ## ADR-004 Identity from an OIDC provider
 - Decision: AXTRELIA stores user profile links and memberships, not passwords. Login, MFA, email verification and password reset belong to the IdP.
 - Alternatives: own identity system (large security surface).
-- Consequences: depends on the IdP choice (spike: compare two or three OIDC providers). SAML arrives with the IdP, not with AXTRELIA code.
+- Provider `[rec]`: any provider that issues JWT access tokens signed with RS256, ES256 or EdDSA for an audience dedicated to the API. Keycloak is the reference for development and CI: Apache-2.0 `[verified]` and tested end to end. ZITADEL and authentik were compared on licence and token format but not run ([spike](research/2026-12-12-idp-comparison.md)).
+- Consequences: no provider-specific code. SAML arrives with the IdP, not with AXTRELIA code. An operator who sets the audience to a client id would let ID tokens through, so the README forbids it.
 
 ## ADR-005 Plugin isolation
 - Options: compile-time, native dynamic libraries, WASM components, external processes.

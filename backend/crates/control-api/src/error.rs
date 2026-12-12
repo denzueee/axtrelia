@@ -46,11 +46,70 @@ impl IntoResponse for ApiError {
                 "request_id": request_id,
             }
         });
-        (status, Json(body)).into_response()
+        let mut response = (status, Json(body)).into_response();
+        if status == StatusCode::UNAUTHORIZED {
+            response.headers_mut().insert(
+                axum::http::header::WWW_AUTHENTICATE,
+                axum::http::HeaderValue::from_static("Bearer"),
+            );
+        }
+        response
+    }
+}
+
+impl From<tenancy::TenancyError> for ApiError {
+    fn from(error: tenancy::TenancyError) -> Self {
+        use tenancy::TenancyError;
+        Self(match error {
+            TenancyError::NotFound => AppError::NotFound,
+            TenancyError::Conflict => AppError::Conflict("it already exists".into()),
+            TenancyError::Forbidden => AppError::PermissionDenied,
+            TenancyError::Database(e) => database_error(e),
+        })
+    }
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        Self(database_error(error))
+    }
+}
+
+/// A database that cannot be reached is a retryable 503, matching `/readyz`. Anything else is
+/// a fault in the service.
+fn database_error(error: sqlx::Error) -> AppError {
+    let unreachable = match &error {
+        sqlx::Error::Io(_)
+        | sqlx::Error::Tls(_)
+        | sqlx::Error::PoolTimedOut
+        | sqlx::Error::PoolClosed
+        | sqlx::Error::WorkerCrashed => true,
+        // SQLSTATE class 08 is a connection failure, 57P an operator shutdown or restart.
+        sqlx::Error::Database(e) => e
+            .code()
+            .is_some_and(|c| c.starts_with("08") || c.starts_with("57P")),
+        _ => false,
+    };
+    if unreachable {
+        AppError::Unavailable(error.to_string())
+    } else {
+        AppError::Internal(Box::new(error))
     }
 }
 
 /// Success envelope: `{ "data": ..., "meta": { "request_id": ... } }`.
 pub fn ok<T: serde::Serialize>(data: T) -> Json<serde_json::Value> {
     Json(json!({ "data": data, "meta": { "request_id": current_request_id() } }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreachable_database_is_retryable_and_other_faults_are_not() {
+        assert_eq!(database_error(sqlx::Error::PoolTimedOut).status(), 503);
+        assert_eq!(database_error(sqlx::Error::PoolClosed).status(), 503);
+        assert_eq!(database_error(sqlx::Error::RowNotFound).status(), 500);
+    }
 }

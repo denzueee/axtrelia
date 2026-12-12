@@ -4,6 +4,28 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+Milestone M1: tenancy and access control.
+
+### Added
+- A development Keycloak (`docker compose --profile idp up -d`) and an end-to-end test proving that its access tokens sign in while ID, refresh and wrong-audience tokens are refused. Keycloak is the reference identity provider; no code is specific to it.
+- Endpoints to list, add, suspend and reactivate members and to grant and revoke roles. Nobody can hand out or take away access they do not hold, or change their own.
+- Endpoints to create and read organizations, workspaces, projects and environments. Each route declares the access it requires and is enforced from that declaration; refusals are audited.
+- Workspace, project and environment creation is audited.
+- Design of the first slice: tokens for light and dark themes, a provisional mark, generated screens with a screen-by-screen guide, and a contrast check in CI.
+- `auth` crate: verifies OpenID Connect access tokens with asymmetric keys only, loaded from a JWKS document.
+- `GET /api/v1/me`: the authenticated caller and its memberships. Unauthenticated requests get `401` with `WWW-Authenticate: Bearer`.
+- The service now requires `AUTH_ISSUER`, `AUTH_AUDIENCE` and `AUTH_JWKS_FILE`.
+- `authz` crate: permission catalogue, default roles and a pure, fail-closed decision function with scope, expiry, non-production restriction and approval rules.
+- Migration `0002`: users, memberships, role bindings, workspaces, projects and environments with forced row-level security driven by three server-set settings, and composite foreign keys that make cross-organization references impossible.
+- `tenancy` crate: users, memberships, organization creation (the creator becomes owner, audited), hierarchy, entitlement loading and resource paths. Adding a member, binding a role and changing a member's status are audited; a member cannot change its own membership; a role can only be bound to a scope inside the organization.
+- `audit` crate: append-only audit records written in the same transaction as the change.
+
+### Changed
+- Ids in API responses are prefixed (`org_...`, `usr_...`), as the API conventions describe.
+- Database helpers moved to the `shared-infra` crate and the PostgreSQL test harness to `test-support`, so other crates can reuse them. Service behavior is unchanged. The lockfile picks up `tokio` 1.54.2 and the unused test-container dependencies were removed from `control-api`.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
@@ -14,5 +36,6 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - CI: format, clippy, tests (unit, integration on PostgreSQL in Docker, end-to-end) and a `cargo-deny` supply-chain check.
 - Local development database and role setup (`compose.yaml`, `infra/`).
 
-[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/denzueee/axtrelia/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/denzueee/axtrelia/releases/tag/v0.1.0

@@ -5,8 +5,8 @@ Illustrative contracts. The OpenAPI file generated from the code becomes the sou
 ## Basics
 
 - Base path `/api/v1`. Breaking change means a new major version; additive changes stay in v1.
-- JSON, `snake_case` fields, RFC 3339 timestamps in UTC, prefixed string IDs.
-- Auth: OIDC access token for users, API key or client credentials for service accounts. Tenant comes from the credential (see 04).
+- JSON, `snake_case` fields, RFC 3339 timestamps in UTC, prefixed string IDs: a type prefix and 32 hex digits (`org_`, `usr_`, `mbr_`, `rb_`, `wsp_`, `prj_`, `env_`). An id of the wrong shape or type is `404`.
+- Auth: OIDC access token for users (`Authorization: Bearer`), API key or client credentials for service accounts (not built yet). Tenant comes from the credential (see 04). A `401` carries `WWW-Authenticate: Bearer` and never says why the token was refused.
 - Every response carries `request_id`, also sent as `X-Request-Id`.
 - Mutations accept `Idempotency-Key`; the server stores the result for a retention window and replays it.
 
@@ -34,6 +34,7 @@ Lists: `GET /projects/{id}/connections?limit=50&cursor=...&sort=-created_at&filt
 | 403 | authenticated, permission missing (`PERMISSION_DENIED`) |
 | 404 | not found or not in your tenant (`NOT_FOUND`) |
 | 409 | version or state conflict (`CONFLICT`) |
+| 413 / 415 | body too large (`PAYLOAD_TOO_LARGE`) / not `application/json` (`UNSUPPORTED_MEDIA_TYPE`) |
 | 429 | rate limit, with `Retry-After` |
 | 502 / 504 | upstream target failure / timeout, with the connector error class |
 
@@ -43,20 +44,28 @@ Codes are stable strings, upper snake case, listed in the OpenAPI document. Erro
 
 | Group | Examples | Permission |
 |---|---|---|
-| Auth and profile | `GET /me`, `GET /me/memberships` | authenticated |
-| Org structure | `POST /organizations/{id}/workspaces`, `POST /workspaces/{id}/projects` | `workspace.create`, `project.create` |
-| Members and roles | `POST /organizations/{id}/invitations`, `PUT /role-bindings` | `organization.manage` |
-| Catalogue | `GET /connectors`, `POST /connector-installs` | `organization.manage` |
-| Connections | `POST /projects/{id}/connections`, `POST /connections/{id}/test` | `connection.create`, `connection.test` |
+| Auth and profile | `GET /me` (includes memberships) | authenticated |
+| Org structure (built) | `POST /organizations` | authenticated |
+| Org structure (built) | `GET /organizations/{org}`, `GET .../workspaces`, `GET .../workspaces/{ws}/projects`, `GET /organizations/{org}/projects/{project}/environments` | member; lists hold only what the caller can see |
+| Org structure (built) | `POST .../workspaces`, `POST .../workspaces/{ws}/projects`, `POST .../projects/{project}/environments` | `workspace.create`, `project.create`, `project.manage` |
+| Members and roles (built) | `GET`, `POST /organizations/{org}/members`, `POST .../members/{member}/status`, `POST .../members/{member}/role-bindings`, `DELETE .../role-bindings/{binding}` | `organization.manage`, within the limits in 04. A grant always names `scope_type` (and `scope_id` below the organization) and refuses unknown fields |
+| Invitations | `POST /organizations/{org}/invitations` | `organization.manage` |
+| Catalogue | `GET /connectors` | `organization.view` |
+| Catalogue | `POST /connector-installs` | `organization.manage` |
+| Connections | `POST /projects/{id}/connections`, `POST /connections/{id}/test`, `POST /projects/{id}/connections/test` (settings in the body, nothing stored) | `connection.create`, `connection.test` |
 | Devices | `POST /connections/{id}/discover`, `POST /assets`, `POST /data-points` | `device.manage` |
 | Workflows | `POST /workflows`, `POST /workflows/{id}/versions`, `POST /workflows/{id}/test` | `integration.design`, `integration.test` |
 | Deployments | `POST /deployments`, `POST /deployments/{id}/approve`, `POST /deployments/{id}/rollback` | `deployment.create`, `workflow.approve`, `deployment.rollback` |
 | Executions | `GET /executions`, `GET /executions/{id}` | `workflow.execute` or read scope |
-| Notifications | `GET /notification-providers`, `POST /channels`, `POST /channels/{id}/test` | `notification.manage`, `notification.test` |
+| Notifications | `GET /notification-providers`, `POST /channels`, `POST /channels/{id}/test`, `POST /channels/test` (settings in the body, nothing stored) | `notification.manage`, `notification.test` |
 | Alerts | `GET /alerts`, `POST /alerts/{id}/acknowledge`, `/resolve` | operator scope |
 | Audit | `GET /audit-events` | `audit.view` |
 
-Each endpoint in code declares its permission, tenant scope, request and response types, and error set in one macro or attribute. The build fails if one is missing.
+Every endpoint below an organization carries the organization in its path, so the tenant is always named by the request and then proven by a membership.
+
+Each endpoint declares its access (signed in, member, or a permission) where its route is added, and the same declaration is what enforces it, so a route without one does not compile (`control_api::access`). The negative tests are generated from those declarations. Request and response types and the error set are not declared yet; they arrive with the OpenAPI document.
+
+A node is visible to a member who holds `organization.view` on it or on anything below it. A member asking for a node it cannot see, the organization included, gets `404`, for reads and for refused writes below the organization alike. Both are audited. Cursor pagination is not built yet: the hierarchy lists return everything.
 
 ## Sample: test a connection
 

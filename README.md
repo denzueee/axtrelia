@@ -17,8 +17,9 @@ Universal system integration and orchestration platform: connect industrial devi
 | Path | Content |
 |---|---|
 | `docs/` | Design documents: requirements, architecture, decisions, contracts. Start at [docs/README.md](docs/README.md) |
-| `backend/` | Rust workspace: `shared-kernel`, `control-api`, SQL migrations |
+| `backend/` | Rust workspace: `shared-kernel`, `auth` (OIDC token verification), `authz`, `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
 | `compose.yaml`, `infra/` | Local PostgreSQL and its role setup for development |
+| `design/` | Design tokens and the generated screens of the web app; see [docs/11-ui-screens.md](docs/11-ui-screens.md) |
 
 ## Development
 
@@ -28,19 +29,56 @@ Requirements: Rust (version pinned in `rust-toolchain.toml`) and Docker.
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features   # integration tests start PostgreSQL in Docker
+cargo test -p control-api --test e2e_keycloak -- --ignored   # sign-in against a real Keycloak
 ```
 
 Run the service locally:
 
 ```sh
-docker compose up -d postgres
+docker compose --profile idp up -d --wait   # PostgreSQL and a development Keycloak (first start takes a few minutes)
 export MIGRATION_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:20052/axtrelia   # owner role, migrations only
 export DATABASE_URL=postgres://axtrelia_user:axtrelia_dev@127.0.0.1:20052/axtrelia    # restricted role the service uses
+export AUTH_ISSUER=http://127.0.0.1:20054/realms/axtrelia-dev   # expected `iss` of access tokens
+export AUTH_AUDIENCE=axtrelia-api                               # expected `aud` of access tokens
+export AUTH_JWKS_FILE=./jwks.json                               # the provider's public signing keys
+curl -fsS -o jwks.json "$AUTH_ISSUER/protocol/openid-connect/certs"
 cargo run -p control-api -- migrate
 cargo run -p control-api
 ```
 
+In a second terminal, sign in as the development user and call the API (needs `curl` and `jq`):
+
+```sh
+AUTH_ISSUER=http://127.0.0.1:20054/realms/axtrelia-dev
+TOKEN=$(curl -fsS "$AUTH_ISSUER/protocol/openid-connect/token" -d grant_type=password \
+  -d client_id=axtrelia-dev-cli -d username=ada -d password=ada-dev-only | jq -r .access_token)
+curl -sS http://127.0.0.1:20080/api/v1/me -H "Authorization: Bearer $TOKEN"
+```
+
+Recreating the Keycloak container makes new signing keys: download `jwks.json` again and restart the service. The realm in `infra/keycloak` has a known password and allows password sign-in from the command line. It is for a laptop only.
+
 The service refuses to start if `DATABASE_URL` points at a superuser or a role that bypasses row-level security, because that would silently disable tenant isolation. Health endpoints: `/healthz` (liveness) and `/readyz` (database reachable, bounded by a 2 second timeout).
+
+### Authentication
+
+Users sign in with an OpenID Connect provider; AXTRELIA stores no passwords. The API accepts `Authorization: Bearer <access token>` and verifies the signature (RS256, ES256 or EdDSA), the key id, issuer, audience and expiry. Save the provider's JWKS document (its `jwks_uri`) into `AUTH_JWKS_FILE`. Keys are read once at startup, so restart the service after the provider rotates them; automatic refresh is not built yet.
+
+Any provider works if its access tokens are JWTs with one of those algorithms. `AUTH_AUDIENCE` must name the API, never a client id: ID tokens are addressed to the client and would be accepted as access tokens. Keycloak is the tested reference ([comparison](docs/research/2026-12-12-idp-comparison.md)).
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/me` | The caller and its organization memberships. The user record is created on first sign-in |
+| `POST /api/v1/organizations` | A new organization; the caller becomes its owner |
+| `GET /api/v1/organizations/{org}` | The organization |
+| `GET`, `POST /api/v1/organizations/{org}/members` | List members, or add a user by id |
+| `POST /api/v1/organizations/{org}/members/{member}/status` | Suspend or reactivate |
+| `POST /api/v1/organizations/{org}/members/{member}/role-bindings`, `DELETE .../{binding}` | Grant or revoke a role |
+| `GET`, `POST /api/v1/organizations/{org}/workspaces` | List or create workspaces |
+| `GET`, `POST /api/v1/organizations/{org}/workspaces/{ws}/projects` | List or create projects |
+| `GET`, `POST /api/v1/organizations/{org}/projects/{project}/environments` | List or create environments |
+
+Nobody can grant or remove access they do not hold, or change their own. Lists contain only what the caller can see, and anything outside the caller's organizations is `404`. The full rules are in [docs/07-api-conventions.md](docs/07-api-conventions.md).
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for branching, commit and review rules.
 
 ## License

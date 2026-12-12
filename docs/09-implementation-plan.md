@@ -11,7 +11,7 @@ Rust 1.99.1, Node 24.15.0, pnpm 12.4.1, Docker 29.7.2 are installed. `psql` is m
 | M | Goal | Done when (evidence) |
 |---|---|---|
 | M0 | Repo skeleton, CI, lint, formatting, dev compose with PostgreSQL | CI green on an empty workspace; migrations apply; RLS-lint test passes. **Done in v0.1.0** (29 tests) |
-| M1 | Tenancy and authz core: organization, workspace, project, environment, memberships, roles, audit; IdP spike decided | N-01 to N-09 pass; every endpoint declares a permission |
+| M1 | Tenancy and authz core: organization, workspace, project, environment, memberships, roles, audit; IdP spike decided | The negative tests that apply to these features pass (N-01, N-02, N-06, N-07, N-09; see 04 for where the rest land); every endpoint declares a permission. **Done 2026-12-12:** authz core, schema, persistence, token verification, organization, hierarchy, member and role endpoints, the permission declarations and the IdP comparison |
 | M2 | Plugin SDKs and registry; REST connector as the first plugin | conformance suite runs; adding a stub plugin touches only its crate and the registry line |
 | M3 | Secrets and connections: schema-driven form, test with classified errors | secret never returned (test); form renders from manifest only |
 | M4 | Modbus TCP read connector and device registry, simulator-based tests | register read against simulator; byte/word order cases tested |
@@ -31,7 +31,7 @@ A new one enters the plan only with: a named user need, a verified protocol or A
 ## Spikes before committing (each timeboxed, each leaves a short note under `docs/research/`)
 
 1. FigCraft: can `mcp` or `run` build components, variables and a prototype scripted from the CLI? Output decides how much design work is automated.
-2. Identity: compare OIDC providers.
+2. Identity: compare OIDC providers. Done: Keycloak is the reference provider ([note](research/2026-12-12-idp-comparison.md)).
 3. Workflow durability: prototype the PostgreSQL step-persistence design and a crash test.
 4. Wasmtime component host with async Rust (only when third-party plugins become real).
 5. Authorization engine: custom evaluator vs Cedar or similar.
@@ -59,10 +59,12 @@ A milestone is done only when its tests exist at every level that applies, pass 
 |---|---|---|
 | D1 | Spike: script components, variables and a prototype through `figcraft-cli run` or `mcp`; record what works | any other design work |
 | D2 | Brand: logo directions, selected mark, icon, favicon, colour and type tokens; name clearance first | public launch |
-| D3 | Slice screens: sign-in, organization and project, connections wizard, workflow designer, notification setup, execution inspector, alerts | M8 |
+| D3 | Slice screens: sign-in, organization and project, connections wizard, workflow designer, notification setup, execution inspector, alerts | M7 (the slice is demonstrated through the UI) |
 | D4 | Remaining screens and the clickable prototype | M10 and beyond |
 
 Mockups are specified screen by screen (route, states, permissions, API calls) so React components can follow them.
+
+Status: D1 done ([spike note](research/2026-12-12-figcraft-spike.md)). D2 has tokens and a provisional mark; name clearance is not run. D3 has a first pass of the filled state of each slice screen ([11](11-ui-screens.md)); loading, empty and error states are still to do.
 ## Documentation upkeep
 
 Any change to a contract in 05, 06 or 07 updates the doc in the same pull request, and an ADR when the decision changes.

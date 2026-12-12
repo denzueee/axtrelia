@@ -41,7 +41,8 @@ axtrelia/
   backend/
     crates/
       shared-kernel/        ids, tenant context, errors, time, pagination
-      shared-infra/         db pool, tracing, config, retry, timeout, http client with SSRF guard
+      shared-infra/         db pool, migrations, tenant transactions (later: tracing, retry, timeout, SSRF-guarded http client)
+      test-support/         dev-only: real PostgreSQL in Docker, owner migrations, restricted app role
       tenancy/  identity-link/  authz/  catalog/  connections/  assets/
       workflows/  notifications/  alerts/  deployments/  audit/  secrets/
       canonical-data/       event envelope, schema registry

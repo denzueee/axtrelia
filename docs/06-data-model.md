@@ -97,3 +97,28 @@ Defaults to confirm with owner and customers: raw payloads short, canonical tele
 ## Migrations and backup
 
 SQLx migrations, forward-only, one per change, reviewed with the permission and RLS checklist. A CI test applies all migrations to an empty database and asserts every table with `organization_id` has RLS forced. Backups: managed PostgreSQL point-in-time recovery; restore drill before first customer. `[poc]`
+
+## Implemented so far (migrations 0001 and 0002)
+
+Tables: `organizations`, `audit_log`, `users`, `memberships`, `role_bindings`, `workspaces`, `projects`, `environments`. All have forced row-level security (a test fails the build otherwise).
+
+Three transaction-local settings, all set by the server and never copied from a request:
+
+| Setting | Meaning |
+|---|---|
+| `app.subject` | verified OIDC subject of the caller |
+| `app.user_id` | the user row resolved from that subject |
+| `app.organization_id` | the organization the caller works in, set only after an active membership in it was proven |
+
+An unset or empty setting yields NULL and no row matches. The policies:
+
+- Tenant tables (`organizations`, `audit_log`, `role_bindings`, `workspaces`, `projects`, `environments`): the row's organization equals `app.organization_id`.
+- `users`: a caller sees its own row and the users that are members of the current organization; it can only create a row for its own subject.
+- `memberships`: a caller sees its own memberships in every organization (this is how it proves access before choosing an organization) and all memberships of the current organization; writes only inside the current organization.
+- `users` and `memberships` must not reference each other in their policies (PostgreSQL rejects recursive policies), which is why `memberships` keys on `app.user_id`.
+
+Deviations from the sketch above:
+
+- Default roles live in code (`authz::roles`); `role_bindings.role_name` stores the name. A `roles` table for custom roles arrives with custom roles.
+- References between hierarchy levels use composite foreign keys that include `organization_id`, so a project cannot point at another organization's workspace, and a role binding cannot target another organization's membership.
+- `audit_log` is append-only for the application role (no UPDATE or DELETE grant).

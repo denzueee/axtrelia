@@ -27,6 +27,24 @@ jobs:
       # Integration and end-to-end tests start PostgreSQL in Docker (preinstalled on the runner).
       - run: cargo test --workspace --all-features
 
+  identity-provider:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.99"
+      - uses: Swatinem/rust-cache@v2
+      # Real Keycloak and PostgreSQL: tokens from an actual provider must pass the verifier.
+      - run: cargo test -p control-api --test e2e_keycloak -- --ignored
+
+  design:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # WCAG contrast of the colour tokens, in both themes.
+      - run: python3 design/check_tokens.py
+
   supply-chain:
     runs-on: ubuntu-latest
     steps:

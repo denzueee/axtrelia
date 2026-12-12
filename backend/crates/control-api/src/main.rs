@@ -1,4 +1,5 @@
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use control_api::config::{MigrateConfig, ServeConfig};
 use control_api::{AppState, db, router};
@@ -38,14 +39,26 @@ async fn serve() -> Result<(), String> {
         .await
         .map_err(|e| format!("database: {e}"))?;
     db::ensure_restricted_role(&pool).await?;
+    let jwks = std::fs::read_to_string(&cfg.auth_jwks_file)
+        .map_err(|e| format!("AUTH_JWKS_FILE could not be read: {}", e.kind()))?;
+    let authenticator =
+        auth::JwtAuthenticator::from_jwks(&cfg.auth_issuer, &cfg.auth_audience, &jwks)
+            .map_err(|e| format!("AUTH_JWKS_FILE: {e}"))?;
+    tracing::info!(
+        keys = authenticator.key_count(),
+        "token verification keys loaded"
+    );
     let listener = tokio::net::TcpListener::bind(cfg.bind_addr)
         .await
         .map_err(|e| format!("bind: {e}"))?;
     tracing::info!(addr = %cfg.bind_addr, "listening");
-    axum::serve(listener, router(AppState::new(pool)))
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .map_err(|e| format!("server: {e}"))
+    axum::serve(
+        listener,
+        router(AppState::new(pool, Arc::new(authenticator))),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .map_err(|e| format!("server: {e}"))
 }
 
 /// Resolves on Ctrl-C or, on Unix, on SIGTERM (what containers and orchestrators send).

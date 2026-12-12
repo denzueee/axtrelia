@@ -6,28 +6,70 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Identifier of an organization, the tenant and isolation boundary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct OrganizationId(pub Uuid);
+macro_rules! uuid_id {
+    ($(#[$doc:meta])* $name:ident, $prefix:literal) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(transparent)]
+        pub struct $name(pub Uuid);
 
-impl OrganizationId {
-    pub fn new() -> Self {
-        Self(Uuid::now_v7())
-    }
+        impl $name {
+            /// The form shown in the API, for example `org_0190...` (32 hex digits).
+            pub fn public(&self) -> String {
+                format!(concat!($prefix, "_{}"), self.0.simple())
+            }
+
+            /// Reads the API form back. Another type's prefix is refused.
+            pub fn from_public(value: &str) -> Option<Self> {
+                let hex = value.strip_prefix(concat!($prefix, "_"))?;
+                if hex.len() != 32 {
+                    return None;
+                }
+                Uuid::try_parse(hex).ok().map(Self)
+            }
+
+            /// A new time-ordered (UUIDv7) identifier.
+            pub fn new() -> Self {
+                Self(Uuid::now_v7())
+            }
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self::new()
+            }
+        }
+
+        impl From<Uuid> for $name {
+            fn from(value: Uuid) -> Self {
+                Self(value)
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+    };
 }
 
-impl Default for OrganizationId {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl fmt::Display for OrganizationId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
+uuid_id!(
+    /// Identifier of an organization, the tenant and isolation boundary.
+    OrganizationId, "org"
+);
+uuid_id!(
+    /// Identifier of a person or service identity known to the platform.
+    UserId, "usr"
+);
+uuid_id!(
+    /// Identifier of a user's membership in one organization.
+    MembershipId, "mbr"
+);
+uuid_id!(WorkspaceId, "wsp");
+uuid_id!(ProjectId, "prj");
+uuid_id!(EnvironmentId, "env");
+uuid_id!(RoleBindingId, "rb");
 
 /// Proof of which tenant a piece of work belongs to.
 /// Built only from an authenticated credential or a runtime job, never from request input.
@@ -74,6 +116,10 @@ pub enum AppError {
     NotFound,
     #[error("conflict: {0}")]
     Conflict(String),
+    #[error("payload too large")]
+    PayloadTooLarge,
+    #[error("unsupported media type")]
+    UnsupportedMediaType,
     #[error("service unavailable: {0}")]
     Unavailable(String),
     #[error("internal error")]
@@ -88,6 +134,8 @@ impl AppError {
             Self::PermissionDenied => "PERMISSION_DENIED",
             Self::NotFound => "NOT_FOUND",
             Self::Conflict(_) => "CONFLICT",
+            Self::PayloadTooLarge => "PAYLOAD_TOO_LARGE",
+            Self::UnsupportedMediaType => "UNSUPPORTED_MEDIA_TYPE",
             Self::Unavailable(_) => "SERVICE_UNAVAILABLE",
             Self::Internal(_) => "INTERNAL_ERROR",
         }
@@ -100,6 +148,8 @@ impl AppError {
             Self::PermissionDenied => 403,
             Self::NotFound => 404,
             Self::Conflict(_) => 409,
+            Self::PayloadTooLarge => 413,
+            Self::UnsupportedMediaType => 415,
             Self::Unavailable(_) => 503,
             Self::Internal(_) => 500,
         }
@@ -113,6 +163,8 @@ impl AppError {
             Self::PermissionDenied => "You do not have permission to do this.".into(),
             Self::NotFound => "The resource was not found.".into(),
             Self::Conflict(m) => m.clone(),
+            Self::PayloadTooLarge => "The request body is too large.".into(),
+            Self::UnsupportedMediaType => "Send the body as application/json.".into(),
             Self::Unavailable(_) => "The service is temporarily unavailable.".into(),
             Self::Internal(_) => "An internal error occurred.".into(),
         }
@@ -128,6 +180,23 @@ impl AppError {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn public_ids_round_trip_and_refuse_other_shapes() {
+        let id = super::OrganizationId::new();
+        let text = id.public();
+        assert!(text.starts_with("org_"));
+        assert_eq!(super::OrganizationId::from_public(&text), Some(id));
+        for bad in [
+            id.0.to_string(),
+            super::WorkspaceId(id.0).public(),
+            format!("org_{}", id.0),
+            "org_".to_string(),
+            "org_zz".to_string(),
+        ] {
+            assert_eq!(super::OrganizationId::from_public(&bad), None, "{bad}");
+        }
+    }
+
     use super::*;
 
     #[test]

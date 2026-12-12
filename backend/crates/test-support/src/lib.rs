@@ -1,7 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-#![allow(dead_code)]
-//! Starts a real PostgreSQL in Docker, applies the migrations with an owner role and hands
-//! back a pool for the restricted application role, so row-level security is really tested.
+//! Test support: starts real dependencies in Docker. [`TestDb`] is a PostgreSQL with the
+//! migrations applied by an owner role; it hands back a pool for the restricted application
+//! role, so row-level security is really tested. [`keycloak`] is a real identity provider.
+
+pub mod idp;
+pub mod keycloak;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -31,7 +34,9 @@ impl TestDb {
             .expect("port");
         let admin_url = format!("postgres://postgres:postgres@{host}:{port}/postgres");
 
-        control_api::db::migrate(&admin_url).await.expect("migrate");
+        shared_infra::db::migrate(&admin_url)
+            .await
+            .expect("migrate");
 
         let admin = PgPoolOptions::new()
             .max_connections(2)

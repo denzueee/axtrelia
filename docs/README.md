@@ -1,6 +1,6 @@
 # AXTRELIA foundation documents
 
-Status: **draft 0.1, 2026-12-12.** First pass only: foundation docs. No code, no FigCraft assets, no brand clearance yet.
+Status: **draft 0.1, 2026-12-12.** First pass. Backend work has started (see 09), the slice screens are drawn (see 11) and the name has not been cleared.
 
 ## How to read the claims
 
@@ -8,7 +8,7 @@ Every non-obvious statement carries one tag:
 
 | Tag | Meaning |
 |---|---|
-| `[verified]` | A page was opened and read. Source in [research/2026-12-12-foundation-facts.md](research/2026-12-12-foundation-facts.md) |
+| `[verified]` | A page was opened and read, or the behaviour was run. Source in the note under [research/](research/) |
 | `[rec]` | Architectural recommendation. A judgment, open to challenge |
 | `[assume]` | Assumption about users, load or market. Needs validation |
 | `[poc]` | Needs a proof of concept before it is relied on |
@@ -31,5 +31,6 @@ No performance number, certification, provider limit or compatibility claim in t
 | [08-security-baseline.md](08-security-baseline.md) | OWASP Top 10:2025 mapping, ASVS approach, industrial safety, SSDLC |
 | [09-implementation-plan.md](09-implementation-plan.md) | Milestones, first vertical slice, acceptance criteria |
 | [10-open-items.md](10-open-items.md) | Decisions the owner must make, spikes, blocked work |
+| [11-ui-screens.md](11-ui-screens.md) | Screens of the first slice: routes, permissions, API calls, behaviour |
 
 Research trail: [research/](research/).

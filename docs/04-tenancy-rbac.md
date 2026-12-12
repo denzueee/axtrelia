@@ -25,9 +25,9 @@ Physical topology (site, building, floor, area, asset, device, data point) is a 
 
 ## Isolation rules
 
-1. `organization_id` is derived from the authenticated session or service credential. It is never read from a request body or a path parameter used for authorization.
-2. Every repository function takes a `TenantContext` value. There is no constructor for it outside the auth middleware and the runtime job loader.
-3. Each database transaction sets `app.organization_id`; RLS policies compare it with the row column. A connection without the setting sees zero rows.
+1. A tenant context is created only after the server proves an **active membership** of the authenticated user in the requested organization. The organization may be named by the caller (path or header), but that is only a selector: it is never trusted without the membership lookup, and it is never read from a request body.
+2. Every repository function runs on the connection of a transaction opened with `shared_infra::db::begin`. The row-level-security context (`RlsContext`) has private fields and is built only by the auth middleware and the runtime job loader, so a repository function cannot be given an unproven organization. Functions that also take an `OrganizationId` do so for readable queries and composite keys; the database still decides what is visible.
+3. Each database transaction sets `app.subject`, `app.user_id` and `app.organization_id` as transaction-local settings; RLS policies compare them with the rows. A connection without the settings sees zero rows. See 06-data-model.md.
 4. Background jobs, events, notifications and runtime messages carry `organization_id` and re-establish context before work.
 5. Objects fetched by ID are checked against the context. A mismatch returns `404`, not `403`, to avoid confirming existence.
 6. Cache keys, object-storage paths and secret paths are prefixed by organization.
@@ -85,6 +85,10 @@ Hard rules:
 - No role returns secret values through the API. Only the runtime resolves them.
 - A grant has an optional expiry. Sensitive actions (production promote, device write) need a second approver who is not the requester.
 - Deny wins over allow, and deny exists only for named guard rules.
+- Nobody hands out more than they hold. Granting a role requires the caller to hold every permission in it, at least as wide in scope, restriction and lifetime (`authz::may_grant`).
+- Removing access is easier than giving it, so admins can offboard people. Revoking a role, and suspending or reactivating a member, require the caller to hold only the role's governance permissions (`organization.manage`, `security.policy.manage`); the owner role requires all of it (`authz::may_remove`). An organization admin can therefore offboard a developer, but not an owner or a security administrator.
+- Changes to access are serialised per organization and the caller's own access is read again inside the change, so two concurrent requests cannot both act on rights that one of them is taking away.
+- Nobody changes their own membership or role bindings. Together with the rule above this keeps at least one permanent owner.
 - Service accounts get a scope, an expiry and a role subset; they cannot hold more than their creator.
 
 ## Required negative tests (CI)
@@ -102,4 +106,18 @@ Hard rules:
 | N-09 | Request without tenant setting hits DB | zero rows, error logged |
 | N-10 | Device write without approval | blocked, audit entry |
 
-Every new endpoint adds its row to a generated permission test table; the build fails when an endpoint has no declared permission.
+Every new endpoint adds its row to a generated permission test table; the build fails when an endpoint has no declared permission. Built as `control_api::access`: a route cannot be added without its access, and `tests/api_hierarchy.rs` runs the unauthenticated, other-tenant and missing-permission cases for every declared route.
+
+Covered today: N-01 (by workspace and project id), N-02, N-06, N-07 and N-09 (zero rows; logging the error is not done). The others need features that do not exist yet: N-03 secrets (M3), N-04 and N-05 workflows and deployments (M5, M8), N-08 service accounts, N-10 device writes.
+
+## Implementation notes (`backend/crates/authz`)
+
+The decision logic is a pure function, `authz::decide(entitlements, request)`. It does no I/O and takes the current time as an input, so every rule is unit-tested without a database.
+
+- The catalogue is the set of constants in `authz::permissions`; a custom role can only reference those. Unknown names do not parse.
+- Default roles live in `authz::roles` and are built from the matrix above. `workspace_admin` and `analyst` are included besides the roles in the matrix.
+- A grant is bound to a node (organization, workspace, project or environment) and covers that node and everything below it. A grant in another organization covers nothing.
+- "S" in the matrix is `Restriction::NonProductionOnly`. It **fails closed**: if the target environment is unknown, the request is denied (`EnvironmentRequired`), so a caller cannot reach production by omitting the environment. Handlers that touch environment-scoped resources must supply the environment.
+- Denials carry a reason (`NoGrant`, `Expired`, `ProductionNotAllowed`, `EnvironmentRequired`, `ApprovalRequired`) for audit records and messages. Reasons are not shown to clients beyond 403 or 404.
+- `device.command.write` is held by no default role and always needs a recorded approval, even with an explicit grant.
+- The organization an endpoint works in is selected by the caller, then proven by a membership loaded from the database. The selector is never trusted on its own; rule 1 above means the tenant context is created only after that proof.

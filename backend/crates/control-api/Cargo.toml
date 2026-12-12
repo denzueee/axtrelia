@@ -9,19 +9,25 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+auth = { version = "0.1.0", path = "../auth" }
+audit = { version = "0.1.0", path = "../audit" }
+authz = { version = "0.1.0", path = "../authz" }
 axum = "0.8.9"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+shared-infra = { version = "0.1.0", path = "../shared-infra" }
 shared-kernel = { version = "0.1.0", path = "../shared-kernel" }
+tenancy = { version = "0.1.0", path = "../tenancy" }
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "uuid"] }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "signal"] }
+time = { version = "0.3.55", features = ["formatting", "parsing"] }
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
+uuid = { version = "1.29.3", features = ["v7"] }
 
 [dev-dependencies]
 http-body-util = "0.1.5"
-reqwest = { version = "0.13.5", features = ["json"] }
-testcontainers = "0.27"
-testcontainers-modules = { version = "0.15.0", features = ["postgres"] }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+reqwest = { version = "0.13.5", features = ["form", "json"] }
+test-support = { version = "0.1.0", path = "../test-support" }
 tower = { version = "0.5.3", features = ["util"] }
-uuid = { version = "1.29.3", features = ["v7"] }
