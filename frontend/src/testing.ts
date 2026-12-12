@@ -4,9 +4,11 @@ import type { Connection, Manifest, TestResult } from "./lib/connections.ts";
 import type { Environment, Organization, Project, Workspace } from "./lib/tenant.ts";
 
 // The real manifest, so the form is tested against what the server sends.
+import modbusManifest from "../../backend/crates/connectors/modbus-tcp/manifest.json";
 import restManifest from "../../backend/crates/connectors/rest/manifest.json";
 
 export const rest = restManifest as unknown as Manifest;
+export const modbus = modbusManifest as unknown as Manifest;
 
 export interface FakeData {
   organizations: Organization[];

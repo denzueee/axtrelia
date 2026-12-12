@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { rest } from "../testing.ts";
+import { modbus, rest } from "../testing.ts";
 import type { Manifest } from "./connections.ts";
 import { build, initialValues, placeIssues, visibleFields } from "./schema.ts";
 
@@ -149,5 +149,29 @@ describe("a form from a manifest", () => {
     expect(placed.other).toEqual([
       "credentials: Enter the credentials again when settings change.",
     ]);
+  });
+});
+
+describe("the Modbus TCP form", () => {
+  test("has no credentials and sends numbers, with the defaults the device usually has", () => {
+    expect(keys(modbus)).toEqual([
+      "config/host",
+      "config/port",
+      "config/unit_id",
+      "config/timeout_ms",
+    ]);
+    const values = { ...initialValues(modbus), "config/host": "10.0.0.5" };
+    expect(build(modbus, values)).toEqual({
+      config: { host: "10.0.0.5", port: 502, unit_id: 1, timeout_ms: 3000 },
+      credentials: {},
+      problems: {},
+    });
+  });
+
+  test("asks for the host and whole numbers", () => {
+    const values = { ...initialValues(modbus), "config/port": "50.2" };
+    const { problems } = build(modbus, values);
+    expect(problems["config/host"]).toBeDefined();
+    expect(problems["config/port"]).toBe("Enter a whole number.");
   });
 });
