@@ -522,6 +522,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "connector-modbus-tcp"
+version = "0.1.0"
+dependencies = [
+ "connector-sdk",
+ "modbus-sim",
+ "net-guard",
+ "serde_json",
+ "shared-kernel",
+ "tokio",
+]
+
+[[package]]
 name = "connector-rest"
 version = "0.1.0"
 dependencies = [
@@ -564,10 +576,12 @@ dependencies = [
  "authz",
  "axum",
  "connections",
+ "connector-modbus-tcp",
  "connector-rest",
  "connector-sdk",
  "http-body-util",
  "jsonwebtoken",
+ "modbus-sim",
  "reqwest",
  "secrets",
  "serde",
