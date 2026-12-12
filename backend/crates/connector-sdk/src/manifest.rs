@@ -177,6 +177,7 @@ impl Manifest {
         check_setting("auth_schema", &spec.auth_schema)?;
         check_no_secrets(&spec.config_schema)?;
         check_auth_properties(&spec.auth_schema)?;
+        check_ui_schema(&spec.ui_schema)?;
         check_field_order(&spec)?;
         check_show_when(&spec)?;
         let config = compile_closed_object("config_schema", &spec.config_schema)?;
@@ -387,6 +388,15 @@ fn check_no_secrets(schema: &Value) -> Result<(), ManifestError> {
     }
 }
 
+/// A misspelled key would be ignored and the form drawn without its rules.
+fn check_ui_schema(ui_schema: &Value) -> Result<(), ManifestError> {
+    match ui_schema {
+        Value::Null => Ok(()),
+        Value::Object(map) if map.keys().all(|k| k == "order" || k == "show_when") => Ok(()),
+        _ => rule("ui_schema must be an object with order and show_when only"),
+    }
+}
+
 /// JSON objects have no order, so a form takes it from `ui_schema.order`. A list that is
 /// given must name every field of its schema once.
 fn check_field_order(spec: &ManifestSpec) -> Result<(), ManifestError> {
@@ -452,6 +462,15 @@ fn check_show_when(spec: &ManifestSpec) -> Result<(), ManifestError> {
         let Some(allowed) = allowed else {
             return rule(format!("{what} must depend on a config field with an enum"));
         };
+        let settled = !spec.config_schema["properties"][choice]["default"].is_null()
+            || spec.config_schema["required"]
+                .as_array()
+                .is_some_and(|required| required.iter().any(|r| r == choice));
+        if !settled {
+            return rule(format!(
+                "{what}: {choice} must be required or have a default"
+            ));
+        }
         if conditions.contains_key(&format!("config/{choice}")) {
             return rule(format!(
                 "{what} depends on a field that may itself be hidden"

@@ -35,7 +35,7 @@ Contracts are `[rec]` and version 0. They freeze only after the first vertical s
 
 `config_schema`, `auth_schema` and operation schemas are JSON Schema (draft 2020-12). The web app renders forms only from these schemas; no connector-specific form code lives in the frontend. JSON objects carry no order, so `ui_schema.order.config` and `.auth` list the fields in the order a form shows them.
 
-Some fields apply only to one choice, for example a token only to bearer authentication. `ui_schema.show_when` says so: `{ "auth/token": { "auth_type": ["bearer"] } }` shows the field `auth/token` only while the config field `auth_type` is one of the listed values. A form sends no hidden field. The choice is a config field with an `enum` that is itself always shown, and a hidden field cannot be `required` by the schema; a rule that is stricter than this stays in `Connector::validate`.
+Some fields apply only to one choice, for example a token only to bearer authentication. `ui_schema.show_when` says so: `{ "auth/token": { "auth_type": ["bearer"] } }` shows the field `auth/token` only while the config field `auth_type` is one of the listed values. While the choice is unset it takes its schema `default`, so the choice must be `required` or have one. A form sends no hidden field. The choice is a config field with an `enum` that is itself always shown, and a hidden field cannot be `required` by the schema; a rule that is stricter than this stays in `Connector::validate`.
 
 A manifest is checked when it is loaded (`connector-sdk`), and these are refused:
 
@@ -44,7 +44,8 @@ A manifest is checked when it is loaded (`connector-sdk`), and these are refused
 - a secret in `config_schema`: anything marked `"x-secret": true`, or a property named like one (it ends in `password`, `passphrase`, `secret`, `secret key`, `access key`, `private key`, `api key`, `token`, `credential`, `authorization` or `cookie`, however it is spelled). Settings are stored as sent;
 - a credential that is not a string, or one named like a secret without `"x-secret": true`;
 - write operations, the `write` capability and `security.writes` that do not agree;
-- a `show_when` rule that names an undeclared or required field, or a choice that is not a listed value of an always shown `enum` field;
+- a `ui_schema` with keys other than `order` and `show_when`;
+- a `show_when` rule that names an undeclared or required field, or a choice that is not a listed value of an always shown `enum` field that is required or has a default;
 - a `$ref` to a file or a URL anywhere. Validation never reads either.
 
 A refused setting names the field and the broken rule, never the value.

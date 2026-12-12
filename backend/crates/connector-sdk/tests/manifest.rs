@@ -201,7 +201,8 @@ fn a_shown_when_rule_points_from_a_declared_field_to_a_choice() {
     fn with(rules: Value) -> impl FnOnce(&mut Value) {
         move |m| {
             let properties = &mut m["config_schema"]["properties"];
-            properties["mode"] = json!({ "type": "string", "enum": ["plain", "signed"] });
+            properties["mode"] =
+                json!({ "type": "string", "enum": ["plain", "signed"], "default": "plain" });
             properties["note"] = json!({ "type": "string" });
             m["ui_schema"] = json!({ "show_when": rules });
         }
@@ -225,5 +226,19 @@ fn a_shown_when_rule_points_from_a_declared_field_to_a_choice() {
         json!({ "config/mode": { "mode": ["signed"] }, "auth/token": { "mode": ["signed"] } }),
     ] {
         refused(with(rules));
+    }
+    // A choice that may be left unset gives the form nothing to decide with.
+    refused(|m| {
+        with(json!({ "auth/token": { "mode": ["signed"] } }))(m);
+        m["config_schema"]["properties"]["mode"] =
+            json!({ "type": "string", "enum": ["plain", "signed"] });
+    });
+}
+
+#[test]
+fn a_ui_schema_has_no_unknown_keys() {
+    parse(|m| m["ui_schema"] = json!({})).unwrap();
+    for ui_schema in [json!([]), json!("order"), json!({ "showWhen": {} })] {
+        refused(|m| m["ui_schema"] = ui_schema);
     }
 }
