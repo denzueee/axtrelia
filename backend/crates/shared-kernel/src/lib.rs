@@ -115,6 +115,10 @@ pub enum AppError {
     NotFound,
     #[error("conflict: {0}")]
     Conflict(String),
+    #[error("payload too large")]
+    PayloadTooLarge,
+    #[error("unsupported media type")]
+    UnsupportedMediaType,
     #[error("service unavailable: {0}")]
     Unavailable(String),
     #[error("internal error")]
@@ -129,6 +133,8 @@ impl AppError {
             Self::PermissionDenied => "PERMISSION_DENIED",
             Self::NotFound => "NOT_FOUND",
             Self::Conflict(_) => "CONFLICT",
+            Self::PayloadTooLarge => "PAYLOAD_TOO_LARGE",
+            Self::UnsupportedMediaType => "UNSUPPORTED_MEDIA_TYPE",
             Self::Unavailable(_) => "SERVICE_UNAVAILABLE",
             Self::Internal(_) => "INTERNAL_ERROR",
         }
@@ -141,6 +147,8 @@ impl AppError {
             Self::PermissionDenied => 403,
             Self::NotFound => 404,
             Self::Conflict(_) => 409,
+            Self::PayloadTooLarge => 413,
+            Self::UnsupportedMediaType => 415,
             Self::Unavailable(_) => 503,
             Self::Internal(_) => 500,
         }
@@ -154,6 +162,8 @@ impl AppError {
             Self::PermissionDenied => "You do not have permission to do this.".into(),
             Self::NotFound => "The resource was not found.".into(),
             Self::Conflict(m) => m.clone(),
+            Self::PayloadTooLarge => "The request body is too large.".into(),
+            Self::UnsupportedMediaType => "Send the body as application/json.".into(),
             Self::Unavailable(_) => "The service is temporarily unavailable.".into(),
             Self::Internal(_) => "An internal error occurred.".into(),
         }

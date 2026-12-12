@@ -3,12 +3,13 @@
 use axum::Json;
 use axum::extract::{FromRequest, Request};
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 use shared_kernel::{AppError, ErrorDetail};
 
 use crate::error::ApiError;
 
-/// A JSON body. Unknown fields are ignored: the tenant and every id come from the path and
-/// the token, so an extra `organization_id` in a body changes nothing.
+/// A JSON object body. Unknown fields are ignored: the tenant and every id come from the path
+/// and the token, so an extra `organization_id` in a body changes nothing.
 pub struct ApiJson<T>(pub T);
 
 impl<S, T> FromRequest<S> for ApiJson<T>
@@ -19,14 +20,22 @@ where
     type Rejection = ApiError;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
-        match Json::<T>::from_request(request, state).await {
-            Ok(Json(value)) => Ok(Self(value)),
-            // The parser's own message can quote the input, so it is not passed on.
-            Err(_) => Err(invalid(
-                "body",
-                "expected a JSON object with the required fields",
-            )),
+        // The parser's own message can quote the input, so it is never passed on.
+        let expected = || invalid("body", "expected a JSON object with the required fields");
+        let Json(value) = Json::<Value>::from_request(request, state).await.map_err(
+            |rejection| match rejection.status().as_u16() {
+                413 => ApiError(AppError::PayloadTooLarge),
+                415 => ApiError(AppError::UnsupportedMediaType),
+                _ => expected(),
+            },
+        )?;
+        // Serde would also accept an array in place of a struct.
+        if !value.is_object() {
+            return Err(expected());
         }
+        serde_json::from_value(value)
+            .map(Self)
+            .map_err(|_| expected())
     }
 }
 
