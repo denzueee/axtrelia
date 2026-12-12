@@ -46,7 +46,34 @@ impl IntoResponse for ApiError {
                 "request_id": request_id,
             }
         });
-        (status, Json(body)).into_response()
+        let mut response = (status, Json(body)).into_response();
+        if status == StatusCode::UNAUTHORIZED {
+            response.headers_mut().insert(
+                axum::http::header::WWW_AUTHENTICATE,
+                axum::http::HeaderValue::from_static("Bearer"),
+            );
+        }
+        response
+    }
+}
+
+impl From<tenancy::TenancyError> for ApiError {
+    fn from(error: tenancy::TenancyError) -> Self {
+        use tenancy::TenancyError;
+        Self(match error {
+            TenancyError::NotFound => AppError::NotFound,
+            TenancyError::Conflict => {
+                AppError::Conflict("a record with this name already exists".into())
+            }
+            TenancyError::Forbidden => AppError::PermissionDenied,
+            TenancyError::Database(e) => AppError::Internal(Box::new(e)),
+        })
+    }
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        Self(AppError::Internal(Box::new(error)))
     }
 }
 

@@ -1,5 +1,7 @@
+use std::sync::Arc;
 use std::time::Duration;
 
+use auth::Authenticator;
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, header::HeaderName};
@@ -15,14 +17,16 @@ use crate::error::{ApiError, REQUEST_ID, ok};
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
+    pub authenticator: Arc<dyn Authenticator>,
     /// Upper bound for the readiness probe, so it answers even when the database hangs.
     pub ready_timeout: Duration,
 }
 
 impl AppState {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: PgPool, authenticator: Arc<dyn Authenticator>) -> Self {
         Self {
             pool,
+            authenticator,
             ready_timeout: Duration::from_secs(2),
         }
     }
@@ -37,6 +41,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
+        .nest("/api/v1", crate::v1::routes())
         .fallback(not_found)
         .layer(middleware::from_fn(request_id))
         .with_state(state)

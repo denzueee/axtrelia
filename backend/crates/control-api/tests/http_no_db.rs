@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! HTTP-level tests that need no database: the pool connects lazily and is never used.
 
+use std::sync::Arc;
+
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use control_api::{AppState, router};
@@ -9,11 +11,24 @@ use serde_json::Value;
 use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
+/// Accepts nothing: these tests only exercise paths that are refused before the database.
+struct RefuseAll;
+
+impl auth::Authenticator for RefuseAll {
+    fn verify(&self, _token: &str) -> Result<auth::Identity, auth::AuthError> {
+        Err(auth::AuthError::Invalid)
+    }
+}
+
+fn state(pool: sqlx::PgPool) -> AppState {
+    AppState::new(pool, Arc::new(RefuseAll))
+}
+
 fn app() -> axum::Router {
     let pool = PgPoolOptions::new()
         .connect_lazy("postgres://nobody@127.0.0.1:1/none")
         .unwrap();
-    router(AppState::new(pool))
+    router(state(pool))
 }
 
 async fn call(req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, Value) {
@@ -109,10 +124,51 @@ async fn readiness_answers_within_its_timeout_when_the_database_hangs() {
         .acquire_timeout(std::time::Duration::from_secs(30))
         .connect_lazy(&format!("postgres://u@{addr}/db"))
         .unwrap();
-    let state = AppState::new(pool).with_ready_timeout(std::time::Duration::from_millis(300));
+    let state = state(pool).with_ready_timeout(std::time::Duration::from_millis(300));
 
     let started = std::time::Instant::now();
     let res = router(state).oneshot(get("/readyz")).await.unwrap();
     assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[tokio::test]
+async fn protected_routes_refuse_requests_without_valid_credentials() {
+    let header_cases: [Option<&str>; 5] = [
+        None,
+        Some("Basic dXNlcjpwYXNz"),
+        Some("Bearer"),
+        Some("Bearer not-a-jwt"),
+        Some("Bearer a.b.c"),
+    ];
+    for header in header_cases {
+        let mut builder = Request::builder().uri("/api/v1/me");
+        if let Some(value) = header {
+            builder = builder.header("authorization", value);
+        }
+        let res = app()
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "header {header:?}");
+        assert_eq!(res.headers()["www-authenticate"], "Bearer");
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"]["code"], "UNAUTHENTICATED");
+        assert!(body["error"]["request_id"].as_str().is_some());
+    }
+}
+
+#[tokio::test]
+async fn a_non_ascii_authorization_header_is_refused_not_crashed_on() {
+    let req = Request::builder()
+        .uri("/api/v1/me")
+        .header(
+            "authorization",
+            axum::http::HeaderValue::from_bytes(b"Bearer \xff\xfe").unwrap(),
+        )
+        .body(Body::empty())
+        .unwrap();
+    let res = app().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
