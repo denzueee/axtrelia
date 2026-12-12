@@ -93,6 +93,7 @@ async fn passes_the_conformance_suite() {
             "read_registers",
             json!({ "table": "holding", "address": 0, "count": 2 }),
         )],
+        writes: vec![],
     };
     assert_eq!(check(&connector(), &fixture).await, Ok(()));
 }

@@ -46,9 +46,14 @@ export interface TestResult {
   checked_at: string | null;
 }
 
-/** Devices are never written to, whatever a connection says (the host refuses). */
+/**
+ * Devices are never written to, whatever a connection says (the host refuses). A channel needs
+ * no such permission: sending a message is what it is for.
+ */
 export const mayAllowWrites = (manifest: Manifest) =>
-  manifest.capabilities.includes("write") && manifest.category !== "industrial";
+  manifest.capabilities.includes("write") &&
+  manifest.category !== "industrial" &&
+  manifest.category !== "messaging";
 
 export const connectionsApiPath = (organization: string, project: string, environment: string) =>
   `/organizations/${organization}/projects/${project}/environments/${environment}/connections`;

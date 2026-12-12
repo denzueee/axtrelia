@@ -522,6 +522,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "connector-discord"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "connector-sdk",
+ "net-guard",
+ "serde_json",
+ "shared-kernel",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "connector-modbus-tcp"
 version = "0.1.0"
 dependencies = [
@@ -562,6 +575,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "connector-telegram"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "connector-sdk",
+ "net-guard",
+ "serde_json",
+ "shared-kernel",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -576,13 +602,16 @@ dependencies = [
  "authz",
  "axum",
  "connections",
+ "connector-discord",
  "connector-modbus-tcp",
  "connector-rest",
  "connector-sdk",
+ "connector-telegram",
  "devices",
  "http-body-util",
  "jsonwebtoken",
  "modbus-sim",
+ "notifications",
  "reqwest",
  "secrets",
  "serde",
@@ -2106,6 +2135,25 @@ dependencies = [
  "thiserror",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "notifications"
+version = "0.1.0"
+dependencies = [
+ "authz",
+ "connections",
+ "secrets",
+ "serde_json",
+ "shared-infra",
+ "shared-kernel",
+ "sqlx",
+ "tenancy",
+ "test-support",
+ "thiserror",
+ "time",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

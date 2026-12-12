@@ -21,6 +21,7 @@ import {
 import { useLoad } from "../lib/useLoad.ts";
 import { useServices } from "../services.ts";
 import { devicesPath } from "../lib/devices.ts";
+import { notificationsPath } from "../lib/notifications.ts";
 import { runsPath, workflowsPath } from "../lib/workflows.ts";
 import { ErrorNotice, Loading, Logo } from "./ui.tsx";
 
@@ -40,6 +41,7 @@ export function Shell() {
   const sections: Record<string, typeof connectionsPath> = {
     devices: devicesPath,
     workflows: workflowsPath,
+    notifications: notificationsPath,
     runs: runsPath,
   };
   const pathOfSection = (section && sections[section]) || connectionsPath;
@@ -114,6 +116,7 @@ export function Shell() {
         <p className="group">Build</p>
         <NavLink to={connectionsPath(org, project.id, environment.id)}>Connections</NavLink>
         <NavLink to={workflowsPath(org, project.id, environment.id)}>Workflows</NavLink>
+        <NavLink to={notificationsPath(org, project.id, environment.id)}>Notifications</NavLink>
         <p className="group">Operate</p>
         <NavLink to={devicesPath(org, project.id, environment.id)}>Devices</NavLink>
         <NavLink to={runsPath(org, project.id, environment.id)}>Runs</NavLink>

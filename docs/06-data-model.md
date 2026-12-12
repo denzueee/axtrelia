@@ -46,6 +46,9 @@ CREATE POLICY tenant_isolation ON projects
 -- workflows, executions and execution_steps: see backend/migrations/0005_workflows.up.sql. A
 -- run keeps a copy of its definition and a lease that says which worker drives it; `executions`
 -- also has a read-only policy for the dispatcher scope that finds unfinished runs.
+-- deliveries: see backend/migrations/0006_notifications.up.sql. One row per message sent through
+-- a channel (a connection), by a run (execution and node) or a test, in state accepted, sent or
+-- failed; the idempotency key is unique per environment, so a retry updates the row.
 -- assets and data_points: see backend/migrations/0004_devices.up.sql. A data point names an
 -- asset and a connection of the same environment (composite foreign keys). Deleting an asset
 -- deletes its data points; a connection that data points read through cannot be deleted, and
@@ -99,7 +102,7 @@ SQLx migrations, forward-only, one per change, reviewed with the permission and 
 
 ## Implemented so far (migrations 0001 to 0005)
 
-Tables: `organizations`, `audit_log`, `users`, `memberships`, `role_bindings`, `workspaces`, `projects`, `environments`, `connections`, `connection_secrets`, `assets`, `data_points`, `workflows`, `executions`, `execution_steps`. All have forced row-level security (a test fails the build otherwise).
+Tables: `organizations`, `audit_log`, `users`, `memberships`, `role_bindings`, `workspaces`, `projects`, `environments`, `connections`, `connection_secrets`, `assets`, `data_points`, `workflows`, `executions`, `execution_steps`, `deliveries`. All have forced row-level security (a test fails the build otherwise).
 
 Three transaction-local settings, all set by the server and never copied from a request:
 

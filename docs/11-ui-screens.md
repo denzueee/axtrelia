@@ -50,7 +50,7 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 | 10 | [Workflow designer](../design/exports/10-workflow-designer.png) | `/projects/{project}/workflows/{workflow}` | `integration.design`, `integration.test`, `deployment.create` | `POST /workflows/{id}/versions`, `.../test`, `POST /deployments` |
 | 14 | [Connections](../design/exports/14-connections.png) | `/projects/{project}/connections` | `connection.view`, `connection.test` to test | built: `GET {env}/connections`, `POST {env}/connections/{connection}/test` |
 | 15 | [New connection](../design/exports/15-new-connection.png) | `/projects/{project}/connections/new` | `connection.create`, `connection.test`, `secret.manage` for credentials | built: `GET /organizations/{org}/connectors`, `POST {env}/connections/test`, `POST {env}/connections` |
-| 16 | [Notifications](../design/exports/16-notifications.png) | `/projects/{project}/notifications` | `notification.manage`, `notification.test` | `GET /notification-providers`, `POST /channels/test`, `POST /channels` |
+| 16 | [Notifications](../design/exports/16-notifications.png) | `/projects/{project}/notifications` | `notification.view`; `notification.test` | built: channels (connections of a messaging provider), `POST {env}/notifications/test`, `GET {env}/deliveries`. Routing rules and the template preview are not built |
 
 ### Operate
 
@@ -70,7 +70,7 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 
 ## Built in the web app
 
-`frontend/` has screens 02, 04, 06, 14 and 15, plus editing and deleting a connection and creating and editing assets and data points, which the mockup does not draw. The other menu entries appear when the backend has their data.
+`frontend/` has screens 02, 04, 06, 09, 11, 12, 14, 15 and 16, plus editing and deleting a connection and creating and editing assets and data points, which the mockup does not draw. The other menu entries appear when the backend has their data.
 
 | Route | Screen |
 |---|---|
@@ -79,6 +79,8 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 | `/welcome` | create an organization, or finish one that has no project |
 | `/o/{org}/p/{project}/e/{env}/connections` | list, test, delete |
 | `.../connections/new`, `.../connections/{connection}` | create and edit |
+| `.../notifications` | channels with a test message, and the recent messages with their state and the run that sent them |
+| `.../notifications/new`, `.../notifications/{channel}` | create and edit a channel: only messaging providers are offered, and there is no "allow writes" switch. Channels are kept off the Connections screen |
 | `.../devices` | assets with their data points; read one, or all of an asset; delete |
 | `.../devices/new`, `.../devices/{asset}` | create and edit an asset |
 | `.../devices/{asset}/points/new`, `.../devices/{asset}/points/{point}` | create and edit a data point: its input fields come from the operation's schema, in the order of `ui_schema.order.input` |

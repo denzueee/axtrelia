@@ -36,6 +36,7 @@ struct Targets {
     new_user: String,
     environment: String,
     connection: String,
+    channel: String,
     asset: String,
     point: String,
     workflow: String,
@@ -76,6 +77,19 @@ impl Targets {
                     owner.org, owner.project
                 ),
                 json!({ "name": "Target", "connector_id": "rest", "config": unreachable() }),
+            )
+            .await;
+        let channel = api
+            .create(
+                "owner",
+                &format!(
+                    "/organizations/{}/projects/{}/environments/{environment}/connections",
+                    owner.org, owner.project
+                ),
+                json!({
+                    "name": "Alerts", "connector_id": "discord", "config": {},
+                    "credentials": { "webhook_url": "https://discord.com/api/webhooks/1234567890123456789/abcdefghijklmnopqrstuvwxyz" },
+                }),
             )
             .await;
         let in_environment = format!(
@@ -123,6 +137,7 @@ impl Targets {
         Targets {
             environment,
             connection,
+            channel,
             asset,
             point,
             workflow,
@@ -171,6 +186,7 @@ impl Targets {
                 "config": unreachable(),
                 "asset_id": self.asset,
                 "connection_id": self.connection,
+                "channel": self.channel,
                 "operation": "get",
                 "input": { "path": "/generated" },
                 "definition": trivial(),
@@ -207,7 +223,7 @@ async fn every_declared_endpoint_enforces_its_declaration() {
 
     let endpoints = endpoints();
     let viewer = authz::roles::find("viewer").unwrap();
-    assert!(endpoints.len() >= 37, "endpoint table is missing entries");
+    assert!(endpoints.len() >= 39, "endpoint table is missing entries");
     for endpoint in &endpoints {
         let path = targets.fill(endpoint.path, &owner);
         let label = format!("{:?} {}", endpoint.verb, endpoint.path);

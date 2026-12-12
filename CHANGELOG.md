@@ -4,6 +4,23 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Milestone M6: notifications.
+
+### Added
+- Telegram and Discord providers (`connectors/telegram`, `connectors/discord`): plain text, a bot or a channel webhook, errors in the shared classes with fixed texts. A message pings nobody on Discord. These are the two providers for now; a generic webhook is deferred.
+- A `notify` node in workflows: sends a message through a channel, with `{{/pointer}}` values from the run filled in, once per run under a stable key.
+- `notifications` crate and migration `0006`: the record of every message (accepted, sent or failed) with the run and node it came from.
+- API: `GET .../deliveries` and `POST .../notifications/test`, which sends one message through a channel, at most one every 10 seconds per channel (`429`, `RATE_LIMITED`), and answers `200` with the reason when the provider refuses. `notification.view` for every role that can see a project.
+- Notifications screen: channels with a test message, and the recent messages; a channel is added with the form of its provider.
+- Research note on what the two providers promise.
+
+### Changed
+- The conformance suite also runs write operations, so a plugin cannot ship a write it never exercised.
+- Channels are not listed among the connections, and need no "allow writes".
+
+### Fixed
+- Editing a connection whose provider always requires a credential (such as a bot token) said the credential was missing although it was stored.
+
 ## [0.6.0] - 2026-12-12
 
 Milestone M5: workflows and runs.
