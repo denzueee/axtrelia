@@ -1,0 +1,41 @@
+{
+  "realm": "axtrelia-dev",
+  "enabled": true,
+  "clients": [
+    {
+      "clientId": "axtrelia-dev-cli",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "axtrelia-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "axtrelia-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "unrelated-app",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true
+    }
+  ],
+  "users": [
+    {
+      "username": "ada",
+      "enabled": true,
+      "firstName": "Ada",
+      "lastName": "Lovelace",
+      "email": "ada@example.com",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "ada-dev-only", "temporary": false }]
+    }
+  ]
+}
