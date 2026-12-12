@@ -33,34 +33,45 @@ Contracts are `[rec]` and version 0. They freeze only after the first vertical s
 }
 ```
 
-`config_schema`, `auth_schema` and operation schemas are JSON Schema. Fields marked `"x-secret": true` are stored through the secrets module and masked everywhere. The web app renders forms only from these schemas; no connector-specific form code lives in the frontend.
+`config_schema`, `auth_schema` and operation schemas are JSON Schema (draft 2020-12). The web app renders forms only from these schemas; no connector-specific form code lives in the frontend.
 
-## Connector trait (Rust sketch)
+A manifest is checked when it is loaded (`connector-sdk`), and these are refused:
+
+- `config_schema`, `auth_schema` or an operation's input schema that does not set `additionalProperties: false`;
+- a secret in `config_schema`: anything marked `"x-secret": true`, or a property named like one (`password`, `secret`, `token`, `api_key`, ... as the end of the name). Settings are stored as sent;
+- a credential that is not a string, or one named like a secret without `"x-secret": true`;
+- write operations, the `write` capability and `security.writes` that do not agree;
+- a `$ref` to a file or a URL. Validation never reads either.
+
+A refused setting names the field and the broken rule, never the value.
+
+## Connector traits
 
 ```rust
 #[async_trait]
 pub trait Connector: Send + Sync {
     fn manifest(&self) -> &Manifest;
-    fn validate_config(&self, cfg: &Value) -> Result<(), ConfigError>;
-    async fn connect(&self, ctx: ConnectCtx, cfg: Value) -> Result<Box<dyn Session>, ConnectorError>;
+    fn validate(&self, config: &Value, secrets: &Secrets) -> Result<(), ConfigError>; // default: the schemas
+    async fn connect(&self, ctx: ConnectCtx, config: Value) -> Result<Box<dyn Session>, ConnectorError>;
 }
 
 #[async_trait]
 pub trait Session: Send + Sync {
     async fn health(&self, ctx: &OpCtx) -> Health;
     async fn execute(&self, ctx: &OpCtx, op: &str, input: Value) -> Result<Value, ConnectorError>;
-    async fn subscribe(&self, ctx: &OpCtx, spec: Value) -> Result<EventStream, ConnectorError> { Err(ConnectorError::Unsupported) }
-    async fn close(&self);
+    async fn close(&self) {}
 }
 ```
 
-`OpCtx` carries tenant context, cancellation token, deadline, a secrets resolver, a metrics and tracing handle. Timeout, retry, backoff and circuit-breaker logic live in `shared-infra`, applied by the host around `execute`; adapters do not reimplement them. Request/response is not forced: `subscribe` models polling and push.
+`ConnectCtx` carries the tenant, the connection's credentials already resolved, and the egress the connection is allowed. `OpCtx` carries the tenant, a cancellation token and a deadline. `subscribe`, for polling and push, is added with the Modbus connector (M4); metrics and tracing handles with the runtime.
 
-Writes: `kind: "write"` operations are rejected by the host unless the connection's policy allows them, the caller has `device.command.write`, the environment permits it and an approval exists. The adapter never decides authorization.
+Hosts call adapters only through `connector_sdk::host`, which validates settings before connecting, refuses undeclared operations, checks input and output against the schemas, and cuts a call off at the deadline or on cancellation. Retry, backoff and circuit breaking will wrap the same calls (M5); adapters do not implement them.
+
+Writes: the host refuses every `kind: "write"` operation. Enabling them needs a connection policy, `device.command.write`, an environment that permits it and an approval. The adapter never decides authorization.
 
 ## Error taxonomy (shared)
 
-`network`, `dns`, `tls`, `authentication`, `authorization`, `protocol`, `schema`, `timeout`, `unsupported_operation`, `rate_limited`, `internal`. Each error carries `retryable: bool` and a redacted message.
+`network`, `dns`, `tls`, `authentication`, `authorization`, `protocol`, `schema`, `timeout`, `unsupported_operation`, `rate_limited`, `internal`. Each error carries `retryable`, an optional remote status code and a message that is fixed text in the code, so it cannot carry a secret, a URL or part of a response.
 
 ## Notification provider trait
 
@@ -88,14 +99,14 @@ Templates use a sandboxed engine without custom functions or I/O (candidate: Min
 
 ## Conformance suite
 
-`connector-sdk::testkit` and `provider-sdk::testkit` run against any implementation:
+`connector_sdk::testkit::check` runs a plugin against a stand-in for its target (a simulator or a stub server that ships with the plugin), with settings that work and one input per read operation:
 
-- manifest and schemas validate; secret fields are marked;
-- config with unknown or invalid fields is rejected with the right error class;
-- `health`, `execute`, `close` respect cancellation and deadline;
-- errors map to the taxonomy; no secret appears in an error string or log;
-- unsupported operations return `Unsupported`;
-- providers: message validation, `test`, state mapping, idempotent `send` with the same key;
-- a mock server (Modbus simulator, HTTP stub) ships with each plugin so CI needs no real device.
+- the settings are accepted; an unknown setting, an unknown credential and settings that are not an object are refused;
+- it connects, reports healthy, and every read operation returns output matching its schema;
+- no output repeats a credential marked `x-secret`;
+- an unknown operation returns `unsupported_operation`;
+- every step finishes within its deadline.
 
-A plugin that fails the suite cannot be registered (the registry test iterates all registered plugins).
+`provider-sdk` gets the same treatment when it is built (M6): message validation, `test`, state mapping, idempotent `send` with one key.
+
+A plugin that fails the suite must not be registered; the registry test runs the suite over every registered plugin.
