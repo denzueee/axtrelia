@@ -27,6 +27,13 @@ jobs:
       # Integration and end-to-end tests start PostgreSQL in Docker (preinstalled on the runner).
       - run: cargo test --workspace --all-features
 
+  design:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # WCAG contrast of the colour tokens, in both themes.
+      - run: python3 design/check_tokens.py
+
   supply-chain:
     runs-on: ubuntu-latest
     steps:

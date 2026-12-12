@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 1 | Accept or change ADR-001 to ADR-012 | Everything after depends on them | Accepted on 2026-12-12 ("gass semua"), tests required at every level |
 | 2 | Clear the name before any public use: domain, WIPO, DJKI, package registries, social handles | A search sends the name to third parties and is outward-facing; the owner must agree first | Not run |
-| 3 | Brand and UI design in FigCraft (logo, design system, ~40 screens, prototype) | Large effort; FigCraft is early alpha `[verified]` | Not started; do spike 1 first |
+| 3 | Brand and UI design in FigCraft (logo, design system, ~40 screens, prototype) | Large effort; FigCraft is early alpha `[verified]` | Slice screens, tokens and a provisional mark done; the owner should review them ([11](11-ui-screens.md)) |
 | 4 | Full competitor and market research | Needed before external positioning claims; big research, ask for the option (here, researcher agent, several models) | Not started; positioning stays hypothesis |
 | 5 | Public remote: owner, repository name, and the git identity used for commits | Commit history in a public repo shows author name and email permanently; a GitHub noreply address avoids that | Done: public repository on GitHub, commits use a noreply address |
 | 6 | Licence of the public repository (MIT, Apache-2.0, AGPL, source-available) | A public repo with no licence grants no rights; the choice shapes the business model | Undecided, `Cargo.toml` says UNLICENSED |

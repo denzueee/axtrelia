@@ -44,15 +44,18 @@ Codes are stable strings, upper snake case, listed in the OpenAPI document. Erro
 | Group | Examples | Permission |
 |---|---|---|
 | Auth and profile | `GET /me` (includes memberships) | authenticated |
+| Org structure | `POST /organizations` | authenticated |
+| Org structure | `GET /organizations/{id}/workspaces`, `GET /workspaces/{id}/projects` | `organization.view` |
 | Org structure | `POST /organizations/{id}/workspaces`, `POST /workspaces/{id}/projects` | `workspace.create`, `project.create` |
 | Members and roles | `POST /organizations/{id}/invitations`, `PUT /role-bindings` | `organization.manage` |
-| Catalogue | `GET /connectors`, `POST /connector-installs` | `organization.manage` |
-| Connections | `POST /projects/{id}/connections`, `POST /connections/{id}/test` | `connection.create`, `connection.test` |
+| Catalogue | `GET /connectors` | `organization.view` |
+| Catalogue | `POST /connector-installs` | `organization.manage` |
+| Connections | `POST /projects/{id}/connections`, `POST /connections/{id}/test`, `POST /projects/{id}/connections/test` (settings in the body, nothing stored) | `connection.create`, `connection.test` |
 | Devices | `POST /connections/{id}/discover`, `POST /assets`, `POST /data-points` | `device.manage` |
 | Workflows | `POST /workflows`, `POST /workflows/{id}/versions`, `POST /workflows/{id}/test` | `integration.design`, `integration.test` |
 | Deployments | `POST /deployments`, `POST /deployments/{id}/approve`, `POST /deployments/{id}/rollback` | `deployment.create`, `workflow.approve`, `deployment.rollback` |
 | Executions | `GET /executions`, `GET /executions/{id}` | `workflow.execute` or read scope |
-| Notifications | `GET /notification-providers`, `POST /channels`, `POST /channels/{id}/test` | `notification.manage`, `notification.test` |
+| Notifications | `GET /notification-providers`, `POST /channels`, `POST /channels/{id}/test`, `POST /channels/test` (settings in the body, nothing stored) | `notification.manage`, `notification.test` |
 | Alerts | `GET /alerts`, `POST /alerts/{id}/acknowledge`, `/resolve` | operator scope |
 | Audit | `GET /audit-events` | `audit.view` |
 
