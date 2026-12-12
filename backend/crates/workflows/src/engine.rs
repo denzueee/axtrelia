@@ -10,7 +10,12 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::time::Duration;
 
+use futures_util::StreamExt;
+use futures_util::stream;
 use serde_json::{Map, Value, json};
+
+/// Runs that are picked up again at the same time.
+const RECOVER_AT_ONCE: usize = 8;
 use shared_infra::db::{RlsContext, begin, begin_tenant};
 use shared_kernel::{EnvironmentId, ExecutionId, OrganizationId, TenantContext};
 use sqlx::PgPool;
@@ -200,14 +205,17 @@ impl<R: Runner> Engine<R> {
         .fetch_all(&mut *tx)
         .await?;
         drop(tx);
-        let mut done = Vec::new();
-        for (id, organization) in found {
-            // The scan only named the organization; the work is done inside its own context.
-            let tenant = TenantContext::from_authenticated(OrganizationId(organization));
-            let id = ExecutionId(id);
-            done.push((id, self.run(tenant, id).await));
-        }
-        Ok(done)
+        // Several at once, so a long run does not hold up the ones behind it. The scan only
+        // named the organization; each is driven inside its own context.
+        Ok(stream::iter(found)
+            .map(|(id, organization)| async move {
+                let tenant = TenantContext::from_authenticated(OrganizationId(organization));
+                let id = ExecutionId(id);
+                (id, self.run(tenant, id).await)
+            })
+            .buffer_unordered(RECOVER_AT_ONCE)
+            .collect()
+            .await)
     }
 
     async fn claim(

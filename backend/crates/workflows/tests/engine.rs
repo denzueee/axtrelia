@@ -143,6 +143,10 @@ struct World {
     huge: Mutex<bool>,
     /// Every message: channel, text and key.
     messages: Mutex<Vec<(String, String, String)>>,
+    /// Reads that take this long, and how many were going on at once at the most.
+    slow: Mutex<Duration>,
+    reading_now: std::sync::atomic::AtomicUsize,
+    most_at_once: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -154,6 +158,14 @@ impl Runner for Fake {
         match job.io {
             Io::ReadPoint { .. } => {
                 world.reads.lock().unwrap().push(job.node.to_string());
+                let slow = *world.slow.lock().unwrap();
+                if !slow.is_zero() {
+                    use std::sync::atomic::Ordering::SeqCst;
+                    let now = world.reading_now.fetch_add(1, SeqCst) + 1;
+                    world.most_at_once.fetch_max(now, SeqCst);
+                    tokio::time::sleep(slow).await;
+                    world.reading_now.fetch_sub(1, SeqCst);
+                }
                 if *world.huge.lock().unwrap() {
                     return Ok(json!({ "value": "x".repeat(70_000) }));
                 }
@@ -598,6 +610,31 @@ async fn a_message_too_long_once_filled_in_fails_the_step_and_sends_nothing() {
 
     assert!(w.messages.lock().unwrap().is_empty());
     assert_eq!(steps(&db, &org, id).await["tell"], (Status::Failed, 1));
+}
+
+#[tokio::test]
+async fn abandoned_runs_are_picked_up_together_not_one_after_the_other() {
+    let db = TestDb::start().await;
+    let org = Org::new(&db, "ada").await;
+    let w = world(24.5);
+    *w.slow.lock().unwrap() = Duration::from_millis(300);
+    let engine = engine(&db, &w);
+    let workflow = org.workflow(&db, "alarm", &definition()).await;
+    let mut started = Vec::new();
+    for _ in 0..5 {
+        started.push(start(&db, &engine, &org, workflow, None).await.0);
+    }
+
+    // None of them has an owner: each was started and never run.
+    let recovered = engine.recover(10).await.unwrap();
+
+    assert_eq!(recovered.len(), 5);
+    for (id, result) in &recovered {
+        assert!(started.contains(id));
+        assert_eq!(*result.as_ref().unwrap(), Some(Status::Succeeded));
+    }
+    let most = w.most_at_once.load(std::sync::atomic::Ordering::SeqCst);
+    assert!((2..=8).contains(&most), "{most} reads at the same time");
 }
 
 #[tokio::test]
