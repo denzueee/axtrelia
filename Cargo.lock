@@ -522,6 +522,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "connector-discord"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "connector-sdk",
+ "net-guard",
+ "serde_json",
+ "shared-kernel",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "connector-modbus-tcp"
 version = "0.1.0"
 dependencies = [
@@ -559,6 +572,19 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "connector-telegram"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "connector-sdk",
+ "net-guard",
+ "serde_json",
+ "shared-kernel",
+ "tokio",
+ "url",
 ]
 
 [[package]]
