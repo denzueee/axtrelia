@@ -372,10 +372,12 @@ pub async fn heard(
     Ok(())
 }
 
-/// The next sequence number of a bundle for this environment. It follows the clock in
-/// microseconds, so it only grows, with no counter to keep in step.
-fn next_sequence() -> i64 {
-    (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000) as i64
+/// The next sequence number of a bundle. It follows the clock in microseconds, and never goes
+/// below what the runtime says it runs: a clock that was put back (a correction, a restore)
+/// must not make every later bundle look old to it.
+fn next_sequence(running: Option<i64>) -> i64 {
+    let clock = (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000) as i64;
+    running.map_or(clock, |running| clock.max(running.saturating_add(1)))
 }
 
 /// What the runtime should run now: the workflow versions live in its environment, and the
@@ -463,7 +465,7 @@ pub async fn assemble_bundle(
         organization: organization.public(),
         environment: environment.public(),
         runtime: id.public(),
-        sequence: next_sequence(),
+        sequence: next_sequence(runtime.bundle_sequence),
         issued_at: now.format(&Rfc3339).unwrap_or_default(),
         poll_seconds: runtime.poll_seconds as u32,
         workflows,
@@ -547,4 +549,20 @@ pub async fn readings(
         })
     })
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_sequence;
+
+    #[test]
+    fn a_sequence_follows_the_clock_and_never_goes_below_what_runs() {
+        let clock = next_sequence(None);
+        assert!(clock > 1_700_000_000_000_000, "microseconds since 1970");
+        assert!(next_sequence(Some(1)) >= clock);
+        // A runtime that runs something from the future (the clock was put back since).
+        let ahead = clock + 3_600_000_000;
+        assert_eq!(next_sequence(Some(ahead)), ahead + 1);
+        assert_eq!(next_sequence(Some(i64::MAX)), i64::MAX);
+    }
 }

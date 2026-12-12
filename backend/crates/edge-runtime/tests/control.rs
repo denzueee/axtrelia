@@ -223,8 +223,8 @@ async fn from_a_token_in_the_browser_to_readings_on_the_screen() {
     assert_eq!(seen.len(), 2);
     let value =
         |point: &str| seen.iter().find(|r| r["data_point"] == point).unwrap()["value"].clone();
-    assert_eq!(value("Supply temperature"), json!(24.5));
-    assert_eq!(value("Starts"), json!(77.0));
+    assert_eq!(value("Chiller 1 / Supply temperature"), json!(24.5));
+    assert_eq!(value("Chiller 1 / Starts"), json!(77.0));
 
     let status = control.status(&runtime).await;
     assert_eq!(status["buffered"], 0);

@@ -421,3 +421,83 @@ async fn a_runtime_looks_for_the_control_plane_where_it_is_told_now() {
     let dead = world.edge(&store, None, Settings::default()).await;
     assert_eq!(dead.sync_bundle().await.unwrap(), Sync::Offline);
 }
+
+#[tokio::test]
+async fn readings_of_points_with_the_same_name_on_two_assets_stay_apart() {
+    let (stub, world, store, sim) = rig().await;
+    let mut other = temperature("PLC");
+    other.asset = "Chiller 2".into();
+    stub.serve(world.sign(&world.bundle(
+        100,
+        vec![plc("PLC", &sim)],
+        vec![temperature("PLC"), other],
+    )));
+    let edge = world.edge(&store, None, Settings::default()).await;
+    let tick = edge.tick().await.unwrap();
+
+    assert_eq!(tick.polled.read, 2, "{:?}", tick.polled);
+    assert_eq!(tick.flushed.stored, 2, "none lost to a clash of keys");
+    let mut named: Vec<String> = stub
+        .state
+        .received
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|r| r.data_point.clone())
+        .collect();
+    named.sort();
+    assert_eq!(
+        named,
+        [
+            "Chiller 1 / Supply temperature",
+            "Chiller 2 / Supply temperature"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_batch_the_control_plane_calls_invalid_is_let_go_and_counted_not_retried_for_ever() {
+    let (stub, world, store, sim) = rig().await;
+    stub.serve(world.sign(&world.bundle(100, vec![plc("PLC", &sim)], vec![temperature("PLC")])));
+    let edge = world.edge(&store, None, Settings::default()).await;
+
+    stub.state.invalid.store(true, Ordering::SeqCst);
+    let tick = edge.tick().await.unwrap();
+    assert_eq!(tick.flushed.discarded, 1);
+    assert!(!tick.flushed.offline && !tick.flushed.rejected);
+    assert_eq!(store.buffered().await.unwrap(), 0);
+    assert_eq!(store.dropped().await.unwrap(), 1, "said, not just gone");
+
+    // What is read after it gets through.
+    stub.state.invalid.store(false, Ordering::SeqCst);
+    let tick = edge.tick().await.unwrap();
+    assert_eq!(tick.flushed.stored, 1);
+    assert_eq!(stub.keys().len(), 1);
+}
+
+#[test]
+fn the_control_plane_must_be_reached_over_https_unless_it_is_this_machine() {
+    use edge_runtime::check_control_url as check;
+    for fine in [
+        "https://control.example",
+        "HTTPS://control.example/",
+        "http://127.0.0.1:20080",
+        "http://localhost:20080/x",
+        "http://[::1]:20080",
+    ] {
+        assert!(check(fine, false).is_ok(), "{fine}");
+    }
+    for bad in [
+        "http://control.example",
+        "http://127.0.0.1.example.com",
+        "http://localhost@evil.example",
+        "ftp://control.example",
+        "control.example",
+    ] {
+        assert!(
+            matches!(check(bad, false), Err(EdgeError::InsecureControl)),
+            "{bad}"
+        );
+    }
+    assert!(check("http://control.example", true).is_ok());
+}

@@ -214,6 +214,32 @@ impl Store {
         Ok(())
     }
 
+    /// Takes readings out that the control plane will never accept, and counts them with the
+    /// ones dropped for want of room, so they are reported and not just gone.
+    pub async fn discard(&self, keys: &[String]) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let mut gone = 0i64;
+        for key in keys {
+            let done = sqlx::query("DELETE FROM buffer WHERE key = ?")
+                .bind(key)
+                .execute(&mut *tx)
+                .await?;
+            gone += i64::try_from(done.rows_affected()).unwrap_or(0);
+        }
+        if gone > 0 {
+            sqlx::query(
+                "INSERT INTO state (key, value) VALUES ('dropped', ?)
+                 ON CONFLICT (key) DO UPDATE SET value = CAST(value AS INTEGER) + ?",
+            )
+            .bind(gone.to_string())
+            .bind(gone)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn buffered(&self) -> Result<u32, StoreError> {
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM buffer")
             .fetch_one(&self.pool)

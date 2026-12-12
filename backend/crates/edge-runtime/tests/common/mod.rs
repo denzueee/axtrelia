@@ -35,6 +35,8 @@ pub struct Control {
     pub heartbeats: Mutex<Vec<Value>>,
     pub down: AtomicBool,
     pub refuse: AtomicBool,
+    /// Answers a batch with 400, as it would for readings it cannot accept.
+    pub invalid: AtomicBool,
     /// Keeps what it is sent, then answers with an error, as a lost answer would look.
     pub lose_answers: AtomicBool,
     /// Batches it takes before it goes down; `usize::MAX` for no limit.
@@ -69,6 +71,9 @@ async fn bundle(State(state): State<Arc<Control>>) -> Response {
 async fn readings(State(state): State<Arc<Control>>, body: Bytes) -> Response {
     if let Some(refused) = answer(&state) {
         return refused;
+    }
+    if state.invalid.load(Ordering::SeqCst) {
+        return StatusCode::BAD_REQUEST.into_response();
     }
     {
         let mut left = state.batches_left.lock().unwrap();

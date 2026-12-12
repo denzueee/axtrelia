@@ -22,7 +22,8 @@
 - Workflows are in the bundle but a runtime does not run them. There is no trigger or schedule in the cloud engine either.
 - The control plane's signing key is a file. A key service, rotation of that key and a way for runtimes to move to a new one are not built.
 - No retention for `runtime_readings`, and no screen to chart them; both wait for the workload model (item 8).
-- The runtime pins the control plane's key at enrolment over whatever address it was given. Use HTTPS there.
+- The runtime pins the control plane's key at enrolment from the first answer. `axtrelia-edge enrol` therefore refuses an address that is not `https://`, except for this machine; `--allow-http` is for a network that is trusted all the way. A captured signed request can be replayed inside its five-minute window: readings and bundle fetches are harmless that way, a replayed heartbeat can only make the last-seen time and counters stale. A nonce or a high-water mark on the timestamp would close it.
+- The key file of a runtime is made with owner-only permission on Unix; on Windows it has the default permission of its folder, so keep `AXTRELIA_EDGE_DIR` somewhere only the service account reads.
 
 ## Not verified in this pass
 

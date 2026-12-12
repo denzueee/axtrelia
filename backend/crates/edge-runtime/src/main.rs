@@ -1,6 +1,10 @@
 //! `axtrelia-edge`: enrol once, then run.
 //!
 //!   axtrelia-edge enrol --control https://control.example --token axe1.…
+//!
+//! `--control` must be `https`, except for this machine; `--allow-http` is for a network you
+//! trust all the way. The key of the control plane is pinned from its first answer.
+//!
 //!   axtrelia-edge run
 //!   axtrelia-edge status
 //!
@@ -13,7 +17,7 @@ use std::sync::Arc;
 
 use connector_sdk::Connector;
 use edge_runtime::store::Store;
-use edge_runtime::{Edge, Settings, enrol, identity};
+use edge_runtime::{Edge, Settings, check_control_url, enrol, identity};
 
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter()
@@ -42,6 +46,8 @@ async fn run() -> Result<(), String> {
         Some("enrol") => {
             let control = flag(&args, "--control").ok_or("--control <url> is needed")?;
             let token = flag(&args, "--token").ok_or("--token <token> is needed")?;
+            check_control_url(&control, args.iter().any(|a| a == "--allow-http"))
+                .map_err(|e| e.to_string())?;
             let enrolment = enrol(&store, &key, &control, &token)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -95,7 +101,7 @@ async fn run() -> Result<(), String> {
             Ok(())
         }
         _ => {
-            Err("usage: axtrelia-edge enrol --control <url> --token <token> | run | status".into())
+            Err("usage: axtrelia-edge enrol --control <https url> --token <token> [--allow-http] | run | status".into())
         }
     }
 }

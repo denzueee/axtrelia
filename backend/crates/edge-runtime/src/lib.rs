@@ -16,6 +16,7 @@ pub mod store;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use connector_sdk::host::{self, ConnectFailure};
@@ -50,6 +51,35 @@ pub enum EdgeError {
     BadControlKey,
     #[error("the enrolment on disk cannot be read")]
     BadEnrolment,
+    #[error(
+        "the control plane's address must start with https:// (pass --allow-http only on a network you trust: the key pinned at enrolment would be open to whoever sits in between)"
+    )]
+    InsecureControl,
+}
+
+/// The control plane's key is pinned from its first answer, so that answer must not be one
+/// somebody else could write. `https` is required, except for this machine, or when the
+/// operator says the network between is theirs.
+pub fn check_control_url(url: &str, allow_http: bool) -> Result<(), EdgeError> {
+    let lower = url.trim().to_ascii_lowercase();
+    if lower.starts_with("https://") || allow_http {
+        return Ok(());
+    }
+    let Some(rest) = lower.strip_prefix("http://") else {
+        return Err(EdgeError::InsecureControl);
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit('@').next().unwrap_or_default();
+    let name = if let Some(inner) = host.strip_prefix('[') {
+        inner.split(']').next().unwrap_or_default()
+    } else {
+        host.split(':').next().unwrap_or_default()
+    };
+    if matches!(name, "localhost" | "127.0.0.1" | "::1") {
+        Ok(())
+    } else {
+        Err(EdgeError::InsecureControl)
+    }
 }
 
 /// Where this runtime belongs and which control plane to trust. Saved at enrolment.
@@ -150,6 +180,9 @@ pub struct Flushed {
     pub duplicates: u32,
     pub offline: bool,
     pub rejected: bool,
+    /// Readings the control plane refused as invalid (a `4xx` that is not about who is asking).
+    /// They are dropped and counted: sent again, they would block every reading after them.
+    pub discarded: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -402,6 +435,14 @@ impl Edge {
                     flushed.rejected = true;
                     return Ok(flushed);
                 }
+                // The batch itself is wrong and will be wrong every time. Timeouts and
+                // "too many requests" are the exceptions: those pass.
+                Err(ClientError::Failed(status))
+                    if (400..500).contains(&status) && status != 408 && status != 429 =>
+                {
+                    self.store.discard(&keys).await?;
+                    flushed.discarded += u32::try_from(keys.len()).unwrap_or(u32::MAX);
+                }
                 Err(_) => {
                     flushed.offline = true;
                     return Ok(flushed);
@@ -489,13 +530,22 @@ fn dangling(bundle: &Bundle) -> Option<String> {
         .map(|p| format!("data point {} names a connection the bundle lacks", p.name))
 }
 
+/// Counts readings made by this process, so two made in the same microsecond differ.
+static MADE: AtomicU64 = AtomicU64::new(0);
+
 fn reading_of(point: &BundlePoint, value: Value) -> Result<Reading, EdgeError> {
     let now = OffsetDateTime::now_utc();
     let occurred_at = now.format(&Rfc3339).map_err(|_| EdgeError::BadEnrolment)?;
     Ok(Reading {
-        // Stable for this reading, so a second send is recognised.
-        key: format!("{}:{}", point.name, now.unix_timestamp_nanos() / 1000),
-        data_point: point.name.clone(),
+        // Made once per reading and kept with it, so a second send is recognised. It says
+        // nothing about the point, which keeps it short whatever the names are.
+        key: format!(
+            "{}-{}",
+            now.unix_timestamp_nanos() / 1000,
+            MADE.fetch_add(1, Ordering::Relaxed)
+        ),
+        // A name is only unique within its asset.
+        data_point: format!("{} / {}", point.asset, point.name),
         occurred_at,
         value,
     })
