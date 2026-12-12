@@ -694,6 +694,44 @@ async fn who_may_see_and_run_what() {
     }
 }
 
+#[tokio::test]
+async fn a_delivery_key_belongs_to_one_environment() {
+    let api = api().await;
+    let t = api.tenant("ada").await;
+    let staging = Env::new(&api, &t, "staging").await;
+    let production = Env::new(&api, &t, "production").await;
+    let workflow = api
+        .create(
+            "ada",
+            &staging.workflows(),
+            json!({ "name": "trivial", "definition": broken_ok() }),
+        )
+        .await;
+    let body = json!({ "idempotency_key": "evt-1" });
+
+    let (first, a) = staging.run(&api, &workflow, body.clone()).await;
+    let (second, b) = production.run(&api, &workflow, body.clone()).await;
+    assert_eq!(
+        (first, second),
+        (StatusCode::ACCEPTED, StatusCode::ACCEPTED)
+    );
+    assert_ne!(a["data"]["execution"]["id"], b["data"]["execution"]["id"]);
+    assert_eq!(
+        b["data"]["execution"]["environment_id"],
+        production.path.rsplit('/').next().unwrap()
+    );
+    let id = b["data"]["execution"]["id"].as_str().unwrap();
+    assert_eq!(production.finished(&api, id).await["status"], "succeeded");
+
+    // The same key in the same environment is still the same run.
+    let (status, again) = production.run(&api, &workflow, body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        again["data"]["execution"]["id"],
+        b["data"]["execution"]["id"]
+    );
+}
+
 fn broken_ok() -> Value {
     json!({ "start": "only", "nodes": { "only": { "type": "map", "output": { "ok": true } } } })
 }

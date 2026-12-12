@@ -41,7 +41,7 @@ CREATE TABLE executions (
     REFERENCES workflows (organization_id, id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX executions_idempotency
-  ON executions (organization_id, workflow_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+  ON executions (organization_id, environment_id, workflow_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX executions_recent ON executions (organization_id, workflow_id, started_at DESC);
 CREATE INDEX executions_running ON executions (lease_until) WHERE status = 'running';
 

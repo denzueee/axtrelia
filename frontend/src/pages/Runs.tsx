@@ -24,8 +24,9 @@ import { useServices } from "../services.ts";
 function useWhileRunning(running: boolean, reload: () => void) {
   useEffect(() => {
     if (!running) return;
-    const timer = setTimeout(reload, 1000);
-    return () => clearTimeout(timer);
+    // An interval, not a timeout: the effect does not run again while the run stays "running".
+    const timer = setInterval(reload, 1000);
+    return () => clearInterval(timer);
   }, [running, reload]);
 }
 

@@ -346,7 +346,7 @@ pub async fn start_execution(
            (id, organization_id, environment_id, workflow_id, definition, input, status,
             idempotency_key)
          VALUES ($1, $2, $3, $4, $5, $6, 'running', $7)
-         ON CONFLICT (organization_id, workflow_id, idempotency_key)
+         ON CONFLICT (organization_id, environment_id, workflow_id, idempotency_key)
            WHERE idempotency_key IS NOT NULL DO NOTHING",
     )
     .bind(id.0)
@@ -378,9 +378,11 @@ pub async fn start_execution(
         "SELECT ",
         execution_columns!(),
         " FROM executions
-          WHERE organization_id = $1 AND workflow_id = $2 AND idempotency_key = $3"
+          WHERE organization_id = $1 AND environment_id = $2 AND workflow_id = $3
+            AND idempotency_key = $4"
     ))
     .bind(organization.0)
+    .bind(new.environment.0)
     .bind(new.workflow.0)
     .bind(new.idempotency_key)
     .fetch_one(&mut *conn)

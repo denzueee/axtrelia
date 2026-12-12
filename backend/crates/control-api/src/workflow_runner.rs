@@ -44,6 +44,20 @@ fn database(_: impl std::fmt::Debug) -> StepError {
     }
 }
 
+/// What a failed look-up of a connection means for the step: a connection that is gone or a
+/// credential that cannot be opened will not come right by trying again.
+fn unresolved(error: connections::ConnectionError) -> StepError {
+    match error {
+        connections::ConnectionError::NotFound => {
+            refuse("not_found", "the connection no longer exists")
+        }
+        connections::ConnectionError::Unreadable => {
+            refuse("unavailable", "a stored credential cannot be opened")
+        }
+        other => database(other),
+    }
+}
+
 fn failed(error: ConnectorError) -> StepError {
     let class = serde_json::to_value(error.class)
         .ok()
@@ -89,7 +103,7 @@ impl ApiRunner {
         };
         let resolved = connections::resolve(&mut tx, keyring, organization, environment, found.id)
             .await
-            .map_err(database)?;
+            .map_err(unresolved)?;
         tx.commit().await.map_err(database)?;
         Ok(resolved)
     }
@@ -134,7 +148,7 @@ impl ApiRunner {
                 point.connection_id,
             )
             .await
-            .map_err(database)?;
+            .map_err(unresolved)?;
             tx.commit().await.map_err(database)?;
             resolved
         };
@@ -240,6 +254,7 @@ impl ApiRunner {
     ) {
         let tenant = TenantContext::from_authenticated(job.organization);
         let Ok(mut tx) = begin_tenant(&self.pool, &tenant).await else {
+            tracing::warn!(execution = %job.execution.public(), node = job.node, "a call a run made could not be audited");
             return;
         };
         let recorded = audit::record(
@@ -267,8 +282,8 @@ impl ApiRunner {
             },
         )
         .await;
-        if recorded.is_ok() {
-            let _ = tx.commit().await;
+        if recorded.is_err() || tx.commit().await.is_err() {
+            tracing::warn!(execution = %job.execution.public(), node = job.node, "a call a run made could not be audited");
         }
     }
 }

@@ -269,6 +269,16 @@ impl<R: Runner> Engine<R> {
                 Some(done) if done.status == Status::Succeeded => {
                     done.output.clone().unwrap_or(Value::Null)
                 }
+                // A step that already failed for good: the crash came before the run was
+                // finished. Doing it again could repeat a side effect that was given up on.
+                Some(done) if done.status == Status::Failed => {
+                    let failed = done
+                        .failure
+                        .clone()
+                        .unwrap_or_else(|| failure("interrupted", "the run was interrupted"));
+                    self.finish(claim, Some(&failed)).await?;
+                    return Ok(Status::Failed);
+                }
                 previous => match self.step(claim, &id, node, &context, previous).await? {
                     Done::Output(output) => output,
                     Done::Failed(failed) => {
@@ -294,10 +304,10 @@ impl<R: Runner> Engine<R> {
         previous: Option<&Step>,
     ) -> Result<Done, WorkflowError> {
         let unresolved = |pointer: String| {
-            Done::Failed(failure(
+            failure(
                 "unresolved_reference",
                 format!("{pointer} points at nothing"),
-            ))
+            )
         };
         match node {
             Node::Condition {
@@ -305,13 +315,13 @@ impl<R: Runner> Engine<R> {
             } => {
                 let (l, r) = match (resolve(left, context), resolve(right, context)) {
                     (Ok(l), Ok(r)) => (l, r),
-                    (Err(e), _) | (_, Err(e)) => return Ok(unresolved(e.0)),
+                    (Err(e), _) | (_, Err(e)) => {
+                        return self.refuse(claim, id, unresolved(e.0)).await;
+                    }
                 };
                 let Ok(result) = compare(&l, *op, &r) else {
-                    return Ok(Done::Failed(failure(
-                        "not_comparable",
-                        "only numbers can be put in order",
-                    )));
+                    let failed = failure("not_comparable", "only numbers can be put in order");
+                    return self.refuse(claim, id, failed).await;
                 };
                 let output = json!({ "result": result });
                 let input = json!({ "left": l, "op": op, "right": r });
@@ -319,7 +329,7 @@ impl<R: Runner> Engine<R> {
             }
             Node::Map { output, .. } => match resolve(output, context) {
                 Ok(value) => self.succeed(claim, id, 1, Value::Null, value).await,
-                Err(e) => Ok(unresolved(e.0)),
+                Err(e) => self.refuse(claim, id, unresolved(e.0)).await,
             },
             Node::ReadPoint {
                 asset, data_point, ..
@@ -336,7 +346,7 @@ impl<R: Runner> Engine<R> {
             } => {
                 let filled = match resolve(input, context) {
                     Ok(value) => value,
-                    Err(e) => return Ok(unresolved(e.0)),
+                    Err(e) => return self.refuse(claim, id, unresolved(e.0)).await,
                 };
                 let io = Io::Call {
                     connection,
@@ -346,6 +356,28 @@ impl<R: Runner> Engine<R> {
                 self.io(claim, id, previous, filled.clone(), io).await
             }
         }
+    }
+
+    /// A node that cannot even start: it is recorded as failed, so the run shows which one.
+    async fn refuse(
+        &self,
+        claim: &Claim,
+        id: &str,
+        failed: Failure,
+    ) -> Result<Done, WorkflowError> {
+        self.write(
+            claim,
+            id,
+            Record {
+                status: Status::Failed,
+                attempt: 1,
+                input: None,
+                output: None,
+                error: Some(&failed),
+            },
+        )
+        .await?;
+        Ok(Done::Failed(failed))
     }
 
     /// Runs a node that reaches outside, with retries.

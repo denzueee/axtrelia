@@ -444,7 +444,50 @@ async fn what_cannot_be_resolved_or_compared_fails_the_run_with_a_reason() {
             .await
             .unwrap();
         assert_eq!(run.failure.unwrap().class, class);
+        // The node that could not start is on the run, failed, so it can be seen which one.
+        let seen = steps(&db, &org, run.id).await;
+        assert_eq!(seen.len(), 1, "{name}: {seen:?}");
+        assert_eq!(seen.values().next(), Some(&(Status::Failed, 1)), "{name}");
     }
+}
+
+#[tokio::test]
+async fn a_step_that_failed_for_good_is_not_done_again_after_a_crash() {
+    let db = TestDb::start().await;
+    let org = Org::new(&db, "ada").await;
+    let w = world(90.0);
+    *w.refuse.lock().unwrap() = true;
+    let engine = engine(&db, &w);
+    let workflow = org.workflow(&db, "alarm", &definition()).await;
+    let (id, _) = start(&db, &engine, &org, workflow, None).await;
+    assert_eq!(
+        engine.run(org.tenant, id).await.unwrap(),
+        Some(Status::Failed)
+    );
+    assert_eq!(w.calls.lock().unwrap().len(), 1);
+
+    // The worker died after writing the failed step and before finishing the run.
+    sqlx::query(
+        "UPDATE executions SET status = 'running', finished_at = NULL, error_class = NULL,
+                error_message = NULL, claimed_by = NULL, lease_until = now() - interval '1 second'",
+    )
+    .execute(&db.admin)
+    .await
+    .unwrap();
+    let recovered = engine.recover(10).await.unwrap();
+
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(*recovered[0].1.as_ref().unwrap(), Some(Status::Failed));
+    assert_eq!(
+        w.calls.lock().unwrap().len(),
+        1,
+        "the refused call was not sent again"
+    );
+    let mut tx = begin(&db.app, &org.ctx).await.unwrap();
+    let run = get_execution(&mut tx, org.id, org.staging, id)
+        .await
+        .unwrap();
+    assert_eq!(run.failure.unwrap().class, "authentication");
 }
 
 #[tokio::test]
