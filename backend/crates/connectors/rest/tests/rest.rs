@@ -297,6 +297,11 @@ async fn a_path_cannot_leave_the_base_url() {
         "/x?y=1",
         "/x#y",
         "/..\\admin",
+        "/..%2Fadmin",
+        "/..%5cadmin",
+        "/..;/admin",
+        "/%2E%2E%3b/admin",
+        "/a/./b",
     ] {
         let error = run(&stub, &op_ctx(), "get", json!({ "path": path }))
             .await
@@ -392,6 +397,35 @@ async fn credentials_are_not_sent_in_clear_text_to_a_public_address() {
         panic!("expected a refusal");
     };
     assert_eq!(error.class, ErrorClass::Tls);
+
+    // Private egress does not make a public address private.
+    let result = open(
+        &connector(),
+        json!({ "base_url": "http://93.184.216.34", "auth_type": "bearer" }),
+        Secrets::new().with("token", "tok-123456"),
+        Egress::PrivateAllowed,
+    )
+    .await;
+    let Err(ConnectFailure::Connector(error)) = result else {
+        panic!("expected a refusal");
+    };
+    assert_eq!(error.class, ErrorClass::Tls);
+}
+
+#[tokio::test]
+async fn a_chosen_accept_header_replaces_the_default() {
+    let stub = stub().await;
+    let connector = connector();
+    let session = open(
+        &connector,
+        json!({ "base_url": stub.base, "headers": { "Accept": "text/plain" } }),
+        Secrets::new(),
+        Egress::Public,
+    )
+    .await
+    .unwrap();
+    host::health(session.as_ref(), &op_ctx()).await;
+    assert_eq!(stub.log.lock().unwrap()[0].headers["accept"], "text/plain");
 }
 
 #[test]
@@ -413,6 +447,9 @@ fn settings_rules_beyond_the_schema() {
         "ftp://crm.example.com",
         "https://user:pw@crm.example.com",
         "https://crm.example.com/?a=1",
+        // Opening an address does not switch the other rules off.
+        "http://127.0.0.1/api?x=1",
+        "http://user:pw@127.0.0.1/",
     ] {
         let found = refused(json!({ "base_url": url }), Secrets::new());
         assert!(found[0].starts_with("config/base_url:"), "{url}: {found:?}");
@@ -455,6 +492,35 @@ fn settings_rules_beyond_the_schema() {
         );
         assert_eq!(found, [format!("config/headers/{header}:{issue}")]);
     }
+    for path in ["/status?probe=1", "/../x"] {
+        assert_eq!(
+            refused(
+                json!({ "base_url": base, "health_path": path }),
+                Secrets::new()
+            ),
+            ["config/health_path:not_allowed"]
+        );
+    }
+    assert_eq!(
+        refused(
+            json!({ "base_url": base, "auth_type": "basic" }),
+            Secrets::new()
+                .with("username", "a:b")
+                .with("password", "line\nbreak")
+        ),
+        [
+            "auth/username:must_not_contain_a_colon",
+            "auth/password:has_control_characters"
+        ]
+    );
+    connector
+        .validate(
+            &json!({ "base_url": base, "auth_type": "basic" }),
+            &Secrets::new()
+                .with("username", "ada")
+                .with("password", "p\u{e4}ssword1"),
+        )
+        .unwrap();
     connector
         .validate(&json!({ "base_url": base, "auth_type": "bearer" }), &token)
         .unwrap();

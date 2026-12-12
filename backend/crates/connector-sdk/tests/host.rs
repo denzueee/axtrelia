@@ -193,3 +193,21 @@ async fn a_device_is_never_written_to() {
     );
     assert_eq!(stub.calls.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_write_that_is_cut_off_is_not_marked_retryable() {
+    let stub = Stub::new(Fault::HangsOnExecute);
+    let session = open(&stub, fixture().config).await.unwrap();
+    let mut ctx = op_ctx();
+    ctx.writes = WriteAccess::Allowed;
+    let write = host::execute(stub.manifest(), session.as_ref(), &ctx, "set", json!({}))
+        .await
+        .unwrap_err();
+    assert_eq!((write.class, write.retryable), (ErrorClass::Timeout, false));
+
+    // The deadline has passed now: nothing is sent, so trying again is safe.
+    let late = host::execute(stub.manifest(), session.as_ref(), &ctx, "set", json!({}))
+        .await
+        .unwrap_err();
+    assert!(late.retryable);
+}

@@ -7,6 +7,8 @@ use net_guard::{Call, EgressError, GuardedClient, Method, Reply};
 use serde_json::{Value, json};
 use url::Url;
 
+use crate::config::path_is_safe;
+
 /// The largest answer read from a target.
 const MAX_RESPONSE: usize = 1024 * 1024;
 /// Shorter secrets are not blanked out of answers: they would match ordinary text.
@@ -70,13 +72,13 @@ impl RestSession {
     /// The path appended to the base URL, never leaving it.
     fn target(&self, path: &str, query: Option<&Value>) -> Result<Url, ConnectorError> {
         let refused = || ConnectorError::new(ErrorClass::Schema, "the path is not allowed");
-        if !path.starts_with('/') || path.contains(['?', '#', '\\']) {
+        if !path_is_safe(path) {
             return Err(refused());
         }
         let base_path = self.base.path().trim_end_matches('/');
         let joined = format!("{}{path}", self.base.as_str().trim_end_matches('/'));
         let mut url = Url::parse(&joined).map_err(|_| refused())?;
-        // `..` segments, encoded or not, are resolved by the parser and must stay below.
+        // Checked again on the parsed result: it must still be below the base.
         let inside = url.origin() == self.base.origin()
             && url
                 .path()
@@ -99,8 +101,19 @@ impl RestSession {
         let mut call = self
             .client
             .request(method, url.as_str())
-            .map_err(egress_error)?
-            .header("accept", "application/json");
+            .map_err(egress_error)?;
+        let chosen_accept = self
+            .headers
+            .iter()
+            .map(|(name, _)| name)
+            .chain(match &self.auth {
+                Auth::ApiKey(name, _) => Some(name),
+                _ => None,
+            })
+            .any(|name| name.eq_ignore_ascii_case("accept"));
+        if !chosen_accept {
+            call = call.header("accept", "application/json");
+        }
         for (name, value) in &self.headers {
             call = call.header(name, value);
         }

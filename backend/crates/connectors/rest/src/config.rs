@@ -34,15 +34,31 @@ fn is_header_value(value: &str) -> bool {
         .all(|b| b == b'\t' || (b' '..=b'~').contains(&b))
 }
 
+/// Whether a path below the base URL means the same to every server that reads it. Some
+/// servers and proxies decode separators or treat `..;` as `..`, so those are refused along
+/// with queries and dot segments.
+pub(crate) fn path_is_safe(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    if !lower.starts_with('/')
+        || lower.contains(['?', '#', '\\'])
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+    {
+        return false;
+    }
+    lower.split('/').all(|segment| {
+        let segment = segment.replace("%2e", ".").replace("%3b", ";");
+        segment != "." && segment != ".." && !segment.starts_with("..;")
+    })
+}
+
 /// `http(s)://host/base` with nothing that a request would have to merge or drop.
-fn base_url(text: &str) -> Result<Url, &'static str> {
+fn base_url(text: &str, allowed: &[std::net::IpAddr]) -> Result<Url, &'static str> {
     // Private reach: whether a private address is allowed is decided when connecting. This
     // refuses what is never allowed.
-    let guard = GuardedClient::new(
-        Guard::new(Reach::Private),
-        std::time::Duration::from_secs(1),
-    )
-    .map_err(|_| "unusable")?;
+    let guard = Guard::new(Reach::Private).allowing(allowed.iter().copied());
+    let guard =
+        GuardedClient::new(guard, std::time::Duration::from_secs(1)).map_err(|_| "unusable")?;
     let url = guard.check_url(text).map_err(|error| match error {
         net_guard::EgressError::Blocked => "address_not_allowed",
         _ => "not_an_http_url",
@@ -68,14 +84,14 @@ pub(crate) fn check(
     };
 
     let url = config["base_url"].as_str().unwrap_or_default();
-    // An operator may have opened an address that is closed otherwise.
-    let opened = Url::parse(url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .and_then(|h| h.trim_matches(['[', ']']).parse().ok())
-        .is_some_and(|ip| allowed.contains(&ip));
-    if !opened && let Err(problem) = base_url(url) {
+    if let Err(problem) = base_url(url, allowed) {
         issue("config/base_url", problem);
+    }
+    if config["health_path"]
+        .as_str()
+        .is_some_and(|path| !path_is_safe(path))
+    {
+        issue("config/health_path", "not_allowed");
     }
 
     let auth_type = config["auth_type"].as_str().unwrap_or("none");
@@ -86,12 +102,20 @@ pub(crate) fn check(
         _ => &[],
     };
     for name in wanted {
-        match secrets.get(name) {
-            None => issue(&format!("auth/{name}"), "required"),
-            Some(value) if !is_header_value(value.expose()) => {
-                issue(&format!("auth/{name}"), "not_allowed_in_a_header");
+        let field = format!("auth/{name}");
+        let Some(value) = secrets.get(name).map(|s| s.expose()) else {
+            issue(&field, "required");
+            continue;
+        };
+        // Basic credentials are encoded before they reach the header; the others are sent raw.
+        if auth_type != "basic" {
+            if !is_header_value(value) {
+                issue(&field, "not_allowed_in_a_header");
             }
-            Some(_) => {}
+        } else if value.chars().any(char::is_control) {
+            issue(&field, "has_control_characters");
+        } else if *name == "username" && value.contains(':') {
+            issue(&field, "must_not_contain_a_colon");
         }
     }
     for (name, _) in secrets.iter() {

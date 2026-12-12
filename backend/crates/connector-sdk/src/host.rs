@@ -104,7 +104,18 @@ pub async fn execute(
             "the input does not match the operation",
         ));
     }
-    let output = within(ctx, session.execute(ctx, op, input)).await??;
+    // A write that is cut off may still have happened, so repeating it is only safe when the
+    // target can recognise it. A call that never started is safe either way.
+    let repeatable = operation.kind == OperationKind::Read
+        || input.get("idempotency_key").is_some_and(Value::is_string)
+        || ctx.cancel.is_cancelled()
+        || Instant::now() >= ctx.deadline;
+    let output = within(ctx, session.execute(ctx, op, input))
+        .await
+        .map_err(|cut| {
+            let retryable = cut.retryable && repeatable;
+            cut.retryable(retryable)
+        })??;
     if !manifest.output_is_valid(op, &output) {
         return Err(ConnectorError::new(
             ErrorClass::Schema,

@@ -9,6 +9,8 @@ pub enum Reach {
     Public,
     /// Private networks too. Loopback, link-local and metadata addresses stay closed.
     Private,
+    /// Private networks and nothing else, for traffic that must not cross the internet.
+    PrivateOnly,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,8 +105,8 @@ impl Guard {
             IpAddr::V6(ip) => v6(ip),
         };
         match class {
-            Class::Public => true,
-            Class::Private => self.reach == Reach::Private,
+            Class::Public => self.reach != Reach::PrivateOnly,
+            Class::Private => self.reach != Reach::Public,
             Class::Closed => false,
         }
     }
@@ -152,6 +154,15 @@ mod tests {
             assert!(!permits(Reach::Public, ip), "{ip}");
             assert!(permits(Reach::Private, ip), "{ip}");
         }
+    }
+
+    #[test]
+    fn private_only_reach_closes_the_internet() {
+        assert!(!permits(Reach::PrivateOnly, "1.1.1.1"));
+        assert!(!permits(Reach::PrivateOnly, "2606:4700:4700::1111"));
+        assert!(permits(Reach::PrivateOnly, "10.0.0.1"));
+        assert!(permits(Reach::PrivateOnly, "fd12::1"));
+        assert!(!permits(Reach::PrivateOnly, "127.0.0.1"));
     }
 
     #[test]

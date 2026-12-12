@@ -57,23 +57,30 @@ impl Connector for RestConnector {
         ctx: ConnectCtx,
         config: Value,
     ) -> Result<Box<dyn Session>, ConnectorError> {
-        let reach = match ctx.egress {
-            Egress::Public => Reach::Public,
-            Egress::PrivateAllowed => Reach::Private,
+        let base = Url::parse(config["base_url"].as_str().unwrap_or_default())
+            .map_err(|_| ConnectorError::new(ErrorClass::Schema, "the base URL is not valid"))?;
+        // Credentials in clear text must not cross the internet, so then only private
+        // addresses are dialled, whatever a name resolves to.
+        let clear_credentials =
+            base.scheme() != "https" && config["auth_type"].as_str().is_some_and(|t| t != "none");
+        let needs_https = || {
+            ConnectorError::new(
+                ErrorClass::Tls,
+                "credentials need https on a public address",
+            )
+        };
+        let reach = match (ctx.egress, clear_credentials) {
+            (Egress::Public, false) => Reach::Public,
+            (Egress::Public, true) => return Err(needs_https()),
+            (Egress::PrivateAllowed, false) => Reach::Private,
+            (Egress::PrivateAllowed, true) => Reach::PrivateOnly,
         };
         let guard = Guard::new(reach).allowing(self.allowed.iter().copied());
         let client = GuardedClient::new(guard, CONNECT_TIMEOUT).map_err(|_| {
             ConnectorError::new(ErrorClass::Internal, "the HTTP client could not be built")
         })?;
-        let base = Url::parse(config["base_url"].as_str().unwrap_or_default())
-            .map_err(|_| ConnectorError::new(ErrorClass::Schema, "the base URL is not valid"))?;
-        // Credentials in clear text are accepted only towards a private network.
-        let authenticated = config["auth_type"].as_str().is_some_and(|t| t != "none");
-        if authenticated && base.scheme() != "https" && ctx.egress == Egress::Public {
-            return Err(ConnectorError::new(
-                ErrorClass::Tls,
-                "credentials need https on a public address",
-            ));
+        if clear_credentials && client.check_url(base.as_str()).is_err() {
+            return Err(needs_https());
         }
         Ok(Box::new(session::RestSession::new(
             client,
