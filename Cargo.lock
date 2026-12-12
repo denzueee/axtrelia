@@ -466,6 +466,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "connector-rest"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "connector-sdk",
+ "net-guard",
+ "serde_json",
+ "shared-kernel",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "connector-sdk"
 version = "0.1.0"
 dependencies = [
