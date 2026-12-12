@@ -5,6 +5,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- A clickable mockup of the web app with a simulated plant: landing page, live map of devices and systems, device readings against their limit, workflow graph, run timeline, alerts and connections. It replaces the static screens and is checked in CI.
 - Connection endpoints: list, create, read, change, delete, and tests of saved and unsaved settings. Credentials are never returned; storing them needs `secret.manage`.
 - `control-api keygen <id>` prints a master key line for the key file.
 - `ALLOW_PRIVATE_EGRESS`, off by default, lets connectors reach private networks.

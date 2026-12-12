@@ -1,8 +1,16 @@
 # 11 - Screens of the first vertical slice
 
-The guide for building the web app. Pictures are in [design/exports](../design/exports), tokens in [design/tokens.json](../design/tokens.json), and the generator in [design/build.py](../design/build.py). The screens are a first pass `[rec]`: they have not been tested with users.
+The guide for building the web app. The design is the clickable mockup in [design/mockup](../design/mockup) (open `index.html`), with the colours of [design/tokens.json](../design/tokens.json). It is a second pass `[rec]` and has not been tested with users. The static screens of the first pass are superseded.
 
-Status of the backend behind them: `GET /me` and the organization, workspace, project and environment calls exist (see 07). Every other call listed here is planned and its contract may still change.
+Status of the backend behind it: `GET /me`, the organization hierarchy, the connector catalogue and the connection calls exist (see 07). Every other call listed here is planned and its contract may still change.
+
+## What changed from the first pass, and why
+
+The first pass was lists and tables. It did not show what is connected to what, showed a temperature only as text, and drew a workflow as a stack of identical boxes. The second pass follows three rules:
+
+- **Show the path.** Devices, workflows and target systems are drawn as one map, and data is seen moving along it. A fault colours the path it travels.
+- **Show the reading.** A measured value comes with its history and its limit, on device pages and in alerts.
+- **Show the run.** A workflow is a graph with branches; a run is a timeline of durations, with retries visible.
 
 ## Rules for all screens
 
@@ -13,41 +21,40 @@ Status of the backend behind them: `GET /me` and the organization, workspace, pr
 - **Secrets are write only.** A stored secret shows as "Stored", never as a masked copy of the value.
 - **Errors** show the safe message, the error class when there is one, and the request id.
 - **Every list** needs four states: loading (skeleton rows), empty (what this is and the action that fills it), error (message, request id, retry) and filled. Only the filled state is drawn so far.
-- **Layout:** 1440 x 900 reference, sidebar 232 px, top bar 56 px, content padding 24 px. Narrow screens are not designed yet.
+- **Layout:** a narrow icon rail, content up to 1360 px; on narrow screens the rail moves to the bottom and columns stack.
 - **Theme:** every colour is a token with a light and a dark value. Do not hard-code colours.
 
 ## Screens
 
-| # | Screen | Route | Permission | API calls |
-|---|---|---|---|---|
-| 01 | [Sign in](../design/exports/01-sign-in.png) | `/sign-in` | none | redirect to the identity provider, then `GET /me` |
-| 02 | [Projects](../design/exports/02-projects.png) | `/organizations/{org}` | `organization.view`; `workspace.create` and `project.create` for the two buttons | `GET /me`, `GET` and `POST /organizations/{org}/workspaces`, `GET` and `POST /organizations/{org}/workspaces/{ws}/projects` |
-| 03 | [Connections](../design/exports/03-connections.png) | `/projects/{project}/connections` | `connection.view` | `GET .../environments/{env}/connections` (environment selected in the shell) |
-| 04 | [New connection](../design/exports/04-new-connection.png) | `/projects/{project}/connections/new` | `organization.view`, `connection.create`, `connection.test` | `GET /organizations/{org}/connectors` (the organization selected in the shell; field order from `ui_schema`), `POST .../environments/{env}/connections/test`, `POST .../environments/{env}/connections` |
-| 05 | [Workflow designer](../design/exports/05-workflow-designer.png) ([dark](../design/exports/09-workflow-designer-dark.png)) | `/projects/{project}/workflows/{workflow}` | `integration.design`, `integration.test`, `deployment.create` | `POST /workflows/{id}/versions`, `POST /workflows/{id}/test`, `POST /deployments` |
-| 06 | [Notification channel](../design/exports/06-notification-channel.png) | `/projects/{project}/notifications/new` | `notification.manage`, `notification.test` | `GET /notification-providers`, `POST /channels/test`, `POST /channels` |
-| 07 | [Execution](../design/exports/07-execution.png) | `/projects/{project}/executions/{run}` | not decided, see below | `GET /executions/{run}` |
-| 08 | [Alerts](../design/exports/08-alerts.png) | `/projects/{project}/alerts` | not decided, see below | `GET /alerts`, `POST /alerts/{id}/acknowledge`, `POST /alerts/{id}/resolve` |
+| Screen | Mockup route | Permission | API calls |
+|---|---|---|---|
+| Landing | `#/` | none, public | none; its demo is simulated in the page |
+| Overview | `#/overview` | `organization.view` | connections of the environment; live values, runs and alerts (**not designed in the API**) |
+| Device | `#/device` | `device.view` | device, registers and reading history (**not designed in the API**, M4) |
+| Workflow designer | `#/workflow` | `integration.design`, `integration.test` | `POST /workflows/{id}/versions`, `POST /workflows/{id}/test`, `POST /deployments` |
+| Runs | `#/runs` | not decided, see below | `GET /executions`, `GET /executions/{run}` |
+| Alerts | `#/alerts` | not decided, see below | `GET /alerts`, `POST /alerts/{id}/acknowledge`, `POST /alerts/{id}/resolve` |
+| Connections and new connection | `#/connections` | `connection.view`, `connection.create`, `connection.test`, `secret.manage` | `GET /organizations/{org}/connectors`, `.../environments/{env}/connections`, `.../connections/test` |
+
+Sign-in has no screen of its own any more: the landing page's button redirects to the identity provider, then `GET /me`. With no memberships, show a "you are not in an organization yet" state with the choice to create one.
 
 ## Behaviour that the picture does not show
 
-**Sign in.** There is no password field (ADR-004). After the redirect returns, call `GET /me`. With no memberships, show a "you are not in an organization yet" state with the choice to create one (`POST /organizations`).
+**New connection.** The form fields come from the connector manifest (05), not from hand-written screens. "Test connection" sends the unsaved settings and stores nothing. The mockup lists test steps with their durations; the API answers with one result, class and latency, so the first build shows that.
 
-**New connection.** The form fields come from the connector manifest (05), not from hand-written screens. "Test connection" sends the unsaved settings, stores nothing, and shows each step with its result and duration. The drawn result is the failure case. Save stays available after a failed test, with a warning.
+**Workflow designer.** Editing creates a draft version; the running version does not change. "Request deployment" asks for approval when the target is production. Leaving with unsaved changes asks first. Steps can be moved; adding and wiring steps comes with the workflow engine (M5).
 
-**Workflow designer.** Editing creates a draft version; the running version does not change. "Request deployment" asks for approval when the target is production. Leaving with unsaved changes asks first. The canvas in this pass is a single vertical path; branches are not designed yet.
-
-**Notification channel.** "Send test message" is rate limited by the server. The preview renders the template with sample values only.
-
-**Execution.** Input and output are shown after redaction by the server. The client never receives the redacted values.
+**Runs.** Input and output are shown after redaction by the server. The client never receives the redacted values. The wait of a condition (60 s here) is named, not drawn to scale.
 
 **Alerts.** Acknowledge and resolve are audited. A resolved alert has no actions.
 
+**Landing.** It says only what the platform does or is designed to do, and that development is early. The demo is labelled as simulated data.
+
 ## Gaps found while drawing
 
-1. 07 says executions are read with `workflow.execute` or a "read scope" and alerts are handled with an "operator scope", but the catalogue in 04 and the `authz` crate has neither scope. Screens 07 and 08 need both to be defined first, in one place.
-2. The "Needs attention" table on the Projects screen (alerts, failing channels, pending approvals) has no endpoint yet.
+1. 07 says executions are read with `workflow.execute` or a "read scope" and alerts are handled with an "operator scope", but the catalogue in 04 and the `authz` crate has neither scope. Both need to be defined first, in one place.
+2. The overview needs live values, recent runs and open alerts; the device page needs a history of readings; the connections list draws the last tests. 07 has no call for any of these, and 06 has no store for readings or test history.
 
 ## Not designed yet
 
-Member and role management, audit log, device and data point registry, workflow list, execution list, settings, narrow layouts, and the loading, empty and error states.
+Member and role management, audit log, device registry and register mapping, workflow list, notification channel setup in the new design, settings, and the loading, empty and error states.

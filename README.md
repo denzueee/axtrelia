@@ -19,7 +19,7 @@ Universal system integration and orchestration platform: connect industrial devi
 | `docs/` | Design documents: requirements, architecture, decisions, contracts. Start at [docs/README.md](docs/README.md) |
 | `backend/` | Rust workspace: `shared-kernel`, `auth` (OIDC token verification), `authz`, `connector-sdk` (plugin contract and conformance suite), `net-guard` (outbound address policy and HTTP client), `connectors/rest` (the first connector), `secrets` (envelope encryption), `connections` (configured connections and their credentials), `shared-infra` (database helpers), `audit`, `tenancy` (users, memberships, organizations, hierarchy), `control-api`, `test-support` (PostgreSQL test harness), SQL migrations |
 | `compose.yaml`, `infra/` | Local PostgreSQL and its role setup for development |
-| `design/` | Design tokens and the generated screens of the web app; see [docs/11-ui-screens.md](docs/11-ui-screens.md) |
+| `design/` | Design tokens and a clickable mockup of the web app (open `design/mockup/index.html`); see [docs/11-ui-screens.md](docs/11-ui-screens.md) |
 
 ## Development
 
