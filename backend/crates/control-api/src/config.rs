@@ -17,6 +17,9 @@ pub struct ServeConfig {
     pub secret_key_file: String,
     /// Whether connectors may reach private networks. Off unless switched on.
     pub allow_private_egress: bool,
+    /// A Bot API server at a private address, for a self-hosted one or a test. Only with
+    /// private egress, and only an address: it can never name a public host.
+    pub telegram_api_addr: Option<SocketAddr>,
 }
 
 #[derive(Debug, Clone)]
@@ -45,6 +48,20 @@ impl ServeConfig {
                 problems.push("ALLOW_PRIVATE_EGRESS must be true or false".to_string());
                 false
             }
+        };
+        let telegram_api_addr = match get("TELEGRAM_API_ADDR").as_deref() {
+            None | Some("") => None,
+            Some(value) => match value.parse::<SocketAddr>() {
+                Ok(address) if allow_private_egress => Some(address),
+                Ok(_) => {
+                    problems.push("TELEGRAM_API_ADDR needs ALLOW_PRIVATE_EGRESS=true".to_string());
+                    None
+                }
+                Err(_) => {
+                    problems.push("TELEGRAM_API_ADDR is not a valid socket address".to_string());
+                    None
+                }
+            },
         };
         let bind = get("BIND_ADDR").unwrap_or_else(|| DEFAULT_BIND.to_string());
         let bind_addr = match bind.parse::<SocketAddr>() {
@@ -77,6 +94,7 @@ impl ServeConfig {
                 auth_jwks_file,
                 secret_key_file,
                 allow_private_egress,
+                telegram_api_addr,
             }),
             _ => Err(problems),
         }
@@ -184,6 +202,24 @@ mod tests {
         assert_eq!(with("false"), Ok(false));
         assert_eq!(with("true"), Ok(true));
         assert!(with("yes").is_err());
+    }
+
+    #[test]
+    fn a_telegram_server_is_an_address_and_needs_private_egress() {
+        let with = |addr: &'static str, egress: &'static str| {
+            let mut pairs = REQUIRED.to_vec();
+            pairs.push(("TELEGRAM_API_ADDR", addr));
+            pairs.push(("ALLOW_PRIVATE_EGRESS", egress));
+            ServeConfig::from_lookup(lookup(&pairs)).map(|c| c.telegram_api_addr)
+        };
+        assert_eq!(
+            with("127.0.0.1:20090", "true"),
+            Ok(Some("127.0.0.1:20090".parse().unwrap()))
+        );
+        assert!(with("127.0.0.1:20090", "false").is_err());
+        assert!(with("api.telegram.org:443", "true").is_err());
+        let unset = ServeConfig::from_lookup(lookup(&REQUIRED)).map(|c| c.telegram_api_addr);
+        assert_eq!(unset, Ok(None));
     }
 
     #[test]
