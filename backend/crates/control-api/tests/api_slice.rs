@@ -250,8 +250,11 @@ async fn a_reading_over_the_limit_tells_the_business_system_and_the_chat_and_nob
     assert_eq!(deliveries[0]["execution_id"], hot.as_str());
     assert_eq!(deliveries[0]["state"], "sent");
     let calls: Vec<String> = sqlx::query_scalar(
-        "SELECT detail->>'operation' FROM audit_log WHERE action = 'connection.call' ORDER BY at",
+        "SELECT detail->>'operation' FROM audit_log
+          WHERE action = 'connection.call' AND detail->>'execution_id' = $1
+          ORDER BY detail->>'node' DESC",
     )
+    .bind(&hot)
     .fetch_all(&api.db.admin)
     .await
     .unwrap();
