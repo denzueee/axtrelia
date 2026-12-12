@@ -6,7 +6,7 @@ use uuid::Uuid;
 fn ring(ids: &[&str]) -> (Keyring, Vec<String>) {
     let lines: Vec<String> = ids
         .iter()
-        .map(|id| Keyring::generate_line(id).unwrap())
+        .map(|id| Keyring::generate_line(id).unwrap().to_string())
         .collect();
     (Keyring::parse(&lines.join("\n")).unwrap(), lines)
 }
@@ -87,7 +87,7 @@ fn old_keys_still_open_after_a_new_one_is_put_first() {
     let sealed = old.seal(b"value", context()).unwrap();
 
     let new_line = Keyring::generate_line("2026-12").unwrap();
-    let rotated = Keyring::parse(&format!("# current\n{new_line}\n\n{}\n", lines[0])).unwrap();
+    let rotated = Keyring::parse(&format!("# current\n{}\n\n{}\n", *new_line, lines[0])).unwrap();
     assert_eq!(rotated.current_key_id(), "2026-12");
     assert_eq!(
         rotated.open(&sealed, context()).unwrap().as_slice(),
@@ -112,7 +112,6 @@ fn a_bad_key_file_is_refused_without_quoting_it() {
         ("no-colon", KeyError::Malformed(1)),
         ("k1:not base64!", KeyError::Malformed(1)),
         ("k1:c2hvcnQ=", KeyError::Malformed(1)),
-        ("bad id:AAAA", KeyError::Malformed(1)),
     ] {
         let error = Keyring::parse(text).unwrap_err();
         assert_eq!(error, expected, "{text}");
@@ -129,4 +128,37 @@ fn the_keyring_does_not_print_its_keys() {
     let shown = format!("{ring:?}");
     assert!(!shown.contains(encoded), "{shown}");
     assert_eq!(shown, r#"Keyring { current: "k1", keys: 1 }"#);
+}
+
+#[test]
+fn key_ids_follow_one_rule_for_writing_and_reading() {
+    let (_, lines) = ring(&["k1"]);
+    let encoded = lines[0].split_once(':').unwrap().1;
+    for id in ["", "bad id", "a:b", "#2027", "k.1", &"k".repeat(65)] {
+        assert_eq!(
+            Keyring::generate_line(id).unwrap_err(),
+            KeyError::BadId,
+            "{id}"
+        );
+    }
+    // The same ids with a good key, so only the id can be the reason.
+    for id in ["", "bad id", "k.1", &"k".repeat(65)] {
+        let line = format!("{id}:{encoded}");
+        assert_eq!(
+            Keyring::parse(&line).unwrap_err(),
+            KeyError::Malformed(1),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn a_file_with_a_byte_order_mark_is_read() {
+    let (_, lines) = ring(&["k1"]);
+    for text in [
+        format!("\u{feff}{}", lines[0]),
+        format!("\u{feff}# comment\n{}", lines[0]),
+    ] {
+        assert_eq!(Keyring::parse(&text).unwrap().current_key_id(), "k1");
+    }
 }
