@@ -434,14 +434,17 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 name = "control-api"
 version = "0.1.0"
 dependencies = [
+ "auth",
  "axum",
  "http-body-util",
+ "jsonwebtoken",
  "reqwest",
  "serde",
  "serde_json",
  "shared-infra",
  "shared-kernel",
  "sqlx",
+ "tenancy",
  "test-support",
  "tokio",
  "tower",
@@ -3248,6 +3251,12 @@ dependencies = [
 name = "test-support"
 version = "0.1.0"
 dependencies = [
+ "auth",
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "jsonwebtoken",
+ "rand 0.8.8",
+ "serde_json",
  "shared-infra",
  "shared-kernel",
  "sqlx",

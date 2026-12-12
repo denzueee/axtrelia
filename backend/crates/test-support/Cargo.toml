@@ -9,6 +9,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+auth = { version = "0.1.0", path = "../auth" }
+base64 = "0.22"
+ed25519-dalek = { version = "3.0.0", features = ["alloc", "pkcs8"] }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+rand = "0.8"
+serde_json = "1.0.157"
 shared-infra = { version = "0.1.0", path = "../shared-infra" }
 shared-kernel = { version = "0.1.0", path = "../shared-kernel" }
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid"] }

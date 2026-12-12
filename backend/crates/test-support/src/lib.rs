@@ -2,6 +2,8 @@
 //! Test support: starts a real PostgreSQL in Docker, applies the migrations with an owner role and hands
 //! back a pool for the restricted application role, so row-level security is really tested.
 
+pub mod idp;
+
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use testcontainers::core::IntoContainerPort;
