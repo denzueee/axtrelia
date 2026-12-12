@@ -17,7 +17,7 @@ export interface JsonSchema {
   maxLength?: number;
 }
 
-export type Part = "config" | "auth";
+export type Part = "config" | "auth" | "input";
 
 export type Kind =
   "text" | "secret" | "choice" | "integer" | "number" | "boolean" | "pairs" | "json";
@@ -71,11 +71,9 @@ function kindOf(schema: JsonSchema): Kind {
 const readable = (name: string) =>
   name.charAt(0).toUpperCase() + name.slice(1).replaceAll("_", " ");
 
-function partFields(manifest: Manifest, part: Part): Field[] {
-  const schema = part === "config" ? manifest.config_schema : manifest.auth_schema;
+function fieldsOf(schema: JsonSchema, order: string[] | undefined, part: Part): Field[] {
   const properties = schema.properties ?? {};
-  const order = manifest.ui_schema?.order?.[part] ?? Object.keys(properties);
-  return order.flatMap((name) => {
+  return (order ?? Object.keys(properties)).flatMap((name) => {
     const property = properties[name];
     if (!property) return [];
     return [
@@ -95,10 +93,31 @@ function partFields(manifest: Manifest, part: Part): Field[] {
   });
 }
 
+const partFields = (manifest: Manifest, part: "config" | "auth") =>
+  fieldsOf(
+    part === "config" ? manifest.config_schema : manifest.auth_schema,
+    manifest.ui_schema?.order?.[part],
+    part,
+  );
+
 export const allFields = (manifest: Manifest) => [
   ...partFields(manifest, "config"),
   ...partFields(manifest, "auth"),
 ];
+
+/** The fields of one operation's input, in the order `ui_schema.order.input` gives. */
+export function operationFields(manifest: Manifest, operation: string): Field[] {
+  const found = manifest.operations.find((o) => o.id === operation);
+  return found
+    ? fieldsOf(found.input_schema, manifest.ui_schema?.order?.input?.[operation], "input")
+    : [];
+}
+
+/** Where a reading is found by default: the first decoded value, when the operation has any. */
+export function defaultValuePath(manifest: Manifest, operation: string): string {
+  const found = manifest.operations.find((o) => o.id === operation);
+  return found?.output_schema.properties?.values ? "/values/0" : "";
+}
 
 /** The fields that apply to what is chosen now (`ui_schema.show_when`). */
 export function visibleFields(manifest: Manifest, values: Values): Field[] {
@@ -116,24 +135,28 @@ export function visibleFields(manifest: Manifest, values: Values): Field[] {
   });
 }
 
+function shown(field: Field, stored: unknown): Value {
+  if (field.kind === "pairs") return Object.entries((stored ?? {}) as Record<string, string>);
+  if (field.kind === "boolean") return stored === true;
+  if (stored === undefined) return "";
+  return field.kind === "json" ? JSON.stringify(stored, null, 2) : String(stored);
+}
+
 /** What the form shows at first: stored settings, else the defaults. Secrets start empty. */
 export function initialValues(manifest: Manifest, config: Record<string, unknown> = {}): Values {
   const values: Values = {};
   for (const field of allFields(manifest)) {
     const stored = field.part === "config" ? (config[field.name] ?? field.fallback) : undefined;
-    if (field.kind === "pairs") {
-      values[field.key] = Object.entries((stored ?? {}) as Record<string, string>);
-    } else if (field.kind === "boolean") {
-      values[field.key] = stored === true;
-    } else if (stored === undefined) {
-      values[field.key] = "";
-    } else if (field.kind === "json") {
-      values[field.key] = JSON.stringify(stored, null, 2);
-    } else {
-      values[field.key] = String(stored);
-    }
+    values[field.key] = shown(field, stored);
   }
   return values;
+}
+
+/** The same for an operation's input. */
+export function initialInput(fields: Field[], input: Record<string, unknown> = {}): Values {
+  return Object.fromEntries(
+    fields.map((field) => [field.key, shown(field, input[field.name] ?? field.fallback)]),
+  );
 }
 
 type Read = { value?: unknown; problem?: string };
@@ -187,7 +210,29 @@ export function build(manifest: Manifest, values: Values): Built {
   return built;
 }
 
+/** What an operation's input comes to; empty fields are left out. */
+export function buildInput(fields: Field[], values: Values) {
+  const input: Record<string, unknown> = {};
+  const problems: Record<string, string> = {};
+  for (const field of fields) {
+    const { value, problem } = read(field, values[field.key]);
+    if (problem) problems[field.key] = problem;
+    else if (value === undefined) {
+      if (field.required) problems[field.key] = "Required.";
+    } else input[field.name] = value;
+  }
+  return { input, problems };
+}
+
 const ISSUES: Record<string, string> = {
+  does_not_match_the_operation: "These values do not fit the operation. Check the ranges.",
+  no_such_operation: "The connector has no such operation.",
+  must_be_a_read_operation: "Only reading is possible here.",
+  must_be_a_json_pointer: "Start with a slash, like /values/0.",
+  no_such_thing_in_this_environment: "Not found in this environment.",
+  too_long: "Too long.",
+  operation_and_input_change_together: "The operation and its input change together.",
+  must_not_contain_nul: "Has a character that cannot be stored.",
   required: "Required.",
   address_not_allowed: "This address is not allowed.",
   not_an_http_url: "Enter an http or https address.",

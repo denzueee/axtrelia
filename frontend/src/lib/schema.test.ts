@@ -1,8 +1,17 @@
 import { describe, expect, test } from "vitest";
 
-import { rest } from "../testing.ts";
+import { modbus, rest } from "../testing.ts";
 import type { Manifest } from "./connections.ts";
-import { build, initialValues, placeIssues, visibleFields } from "./schema.ts";
+import {
+  build,
+  buildInput,
+  defaultValuePath,
+  initialInput,
+  initialValues,
+  operationFields,
+  placeIssues,
+  visibleFields,
+} from "./schema.ts";
 
 const keys = (manifest: Manifest, values = initialValues(manifest)) =>
   visibleFields(manifest, values).map((field) => field.key);
@@ -149,5 +158,95 @@ describe("a form from a manifest", () => {
     expect(placed.other).toEqual([
       "credentials: Enter the credentials again when settings change.",
     ]);
+  });
+});
+
+describe("the Modbus TCP form", () => {
+  test("has no credentials and sends numbers, with the defaults the device usually has", () => {
+    expect(keys(modbus)).toEqual([
+      "config/host",
+      "config/port",
+      "config/unit_id",
+      "config/timeout_ms",
+    ]);
+    const values = { ...initialValues(modbus), "config/host": "10.0.0.5" };
+    expect(build(modbus, values)).toEqual({
+      config: { host: "10.0.0.5", port: 502, unit_id: 1, timeout_ms: 3000 },
+      credentials: {},
+      problems: {},
+    });
+  });
+
+  test("asks for the host and whole numbers", () => {
+    const values = { ...initialValues(modbus), "config/port": "50.2" };
+    const { problems } = build(modbus, values);
+    expect(problems["config/host"]).toBeDefined();
+    expect(problems["config/port"]).toBe("Enter a whole number.");
+  });
+});
+
+describe("the input of an operation", () => {
+  const fields = operationFields(modbus, "read_registers");
+  const typed = (values: Record<string, string>) => ({
+    ...initialInput(fields),
+    ...Object.fromEntries(Object.entries(values).map(([name, text]) => [`input/${name}`, text])),
+  });
+
+  test("lists the fields in the order the manifest gives", () => {
+    expect(fields.map((f) => f.key)).toEqual(
+      modbus.ui_schema!.order!.input!.read_registers!.map((name) => `input/${name}`),
+    );
+    expect(fields.filter((f) => f.required).map((f) => f.name)).toEqual([
+      "table",
+      "address",
+      "count",
+    ]);
+    expect(fields.find((f) => f.name === "table")?.options).toEqual([
+      "holding",
+      "input",
+      "coils",
+      "discrete",
+    ]);
+  });
+
+  test("has no fields for an operation the connector does not have", () => {
+    expect(operationFields(modbus, "write_registers")).toEqual([]);
+  });
+
+  test("turns what was typed into an input and leaves empty fields out", () => {
+    const built = buildInput(
+      fields,
+      typed({ table: "holding", address: "100", count: "2", data_type: "i16", scale: "0.1" }),
+    );
+    expect(built.problems).toEqual({});
+    expect(built.input).toEqual({
+      table: "holding",
+      address: 100,
+      count: 2,
+      data_type: "i16",
+      scale: 0.1,
+    });
+  });
+
+  test("says what is missing or not a number", () => {
+    const built = buildInput(fields, typed({ address: "10.5", count: "x" }));
+    expect(built.problems).toEqual({
+      "input/table": "Required.",
+      "input/address": "Enter a whole number.",
+      "input/count": "Enter a whole number.",
+    });
+  });
+
+  test("shows a stored input as typed text", () => {
+    const values = initialInput(fields, { table: "input", address: 7, count: 1, scale: 0.5 });
+    expect(values["input/table"]).toBe("input");
+    expect(values["input/address"]).toBe("7");
+    expect(values["input/scale"]).toBe("0.5");
+    expect(values["input/data_type"]).toBe("");
+  });
+
+  test("picks the first decoded value when the operation has decoded values", () => {
+    expect(defaultValuePath(modbus, "read_registers")).toBe("/values/0");
+    expect(defaultValuePath(rest, "get")).toBe("");
   });
 });

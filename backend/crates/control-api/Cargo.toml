@@ -13,6 +13,8 @@ auth = { version = "0.1.0", path = "../auth" }
 audit = { version = "0.1.0", path = "../audit" }
 authz = { version = "0.1.0", path = "../authz" }
 connections = { version = "0.1.0", path = "../connections" }
+devices = { version = "0.1.0", path = "../devices" }
+connector-modbus-tcp = { version = "0.1.0", path = "../connectors/modbus-tcp" }
 connector-rest = { version = "0.1.0", path = "../connectors/rest" }
 connector-sdk = { version = "0.1.0", path = "../connector-sdk" }
 axum = "0.8.9"
@@ -33,6 +35,7 @@ zeroize = "1"
 [dev-dependencies]
 http-body-util = "0.1.5"
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+modbus-sim = { version = "0.1.0", path = "../modbus-sim" }
 reqwest = { version = "0.13.5", features = ["form", "json"] }
 test-support = { version = "0.1.0", path = "../test-support" }
 tower = { version = "0.5.3", features = ["util"] }

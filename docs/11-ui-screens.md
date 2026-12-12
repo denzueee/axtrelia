@@ -38,7 +38,7 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 | # | Screen | Route | Permission | API calls |
 |---|---|---|---|---|
 | 05 | [Dashboard](../design/exports/05-dashboard.png) | `/projects/{project}` | `device.view`, `connection.view` | planned: readings, alerts, runs; built: `GET {env}/connections` |
-| 06 | [Devices](../design/exports/06-devices.png) | `/projects/{project}/devices` | `device.view` | planned: data points and their latest readings |
+| 06 | [Devices](../design/exports/06-devices.png) | `/projects/{project}/devices` | `device.view`, `device.manage` to change, `device.command.read` to read | built: `GET {env}/assets`, `GET {env}/data-points`, `POST {env}/data-points/{point}/read`; planned: latest stored readings |
 | 07 | [Device](../design/exports/07-device.png) | `/projects/{project}/devices/{point}` | `device.view` | planned: reading history, register map |
 | 08 | [Alerts](../design/exports/08-alerts.png) | `/projects/{project}/alerts` | not decided, see below | `GET /alerts`, `POST /alerts/{id}/acknowledge`, `.../resolve` |
 
@@ -70,7 +70,7 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 
 ## Built in the web app
 
-`frontend/` has screens 02, 04, 14 and 15, plus editing and deleting a connection, which the mockup does not draw. The other menu entries appear when the backend has their data.
+`frontend/` has screens 02, 04, 06, 14 and 15, plus editing and deleting a connection and creating and editing assets and data points, which the mockup does not draw. The other menu entries appear when the backend has their data.
 
 | Route | Screen |
 |---|---|
@@ -79,6 +79,9 @@ Below, `{env}` stands for `/organizations/{org}/projects/{project}/environments/
 | `/welcome` | create an organization, or finish one that has no project |
 | `/o/{org}/p/{project}/e/{env}/connections` | list, test, delete |
 | `.../connections/new`, `.../connections/{connection}` | create and edit |
+| `.../devices` | assets with their data points; read one, or all of an asset; delete |
+| `.../devices/new`, `.../devices/{asset}` | create and edit an asset |
+| `.../devices/{asset}/points/new`, `.../devices/{asset}/points/{point}` | create and edit a data point: its input fields come from the operation's schema, in the order of `ui_schema.order.input` |
 
 The app opens a staging environment first and never production by default. Stored credentials are not sent to changed settings: the form asks for them again, as the API requires.
 
@@ -113,7 +116,7 @@ Light is the default and [dark](../design/exports/20-dashboard-dark.png) follows
 ## Gaps found while drawing
 
 1. 07 says executions are read with `workflow.execute` or a "read scope" and alerts are handled with an "operator scope", but the catalogue in 04 and the `authz` crate has neither scope. Screens 08, 11 and 12 need both to be defined first, in one place.
-2. The Dashboard, Devices and Device screens need reading history, which no endpoint in 07 provides yet.
+2. The Dashboard and Device screens need reading history, which no endpoint in 07 provides yet. The built Devices screen shows only a reading taken on demand, and says "Not read yet" until then.
 3. Renaming and deleting an organization are drawn in Settings and have no endpoint.
 4. The app cannot ask what the caller is allowed to do, so it shows every control and reports the `403`. Hiding controls needs the effective permissions for a scope, from `GET /me` or an endpoint of their own.
 

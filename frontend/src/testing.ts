@@ -1,12 +1,15 @@
 /** A stand-in for the control API, for tests: it keeps what is created and records each call. */
 import { type Api, ApiError } from "./lib/api.ts";
 import type { Connection, Manifest, TestResult } from "./lib/connections.ts";
+import type { Asset, DataPoint, Reading } from "./lib/devices.ts";
 import type { Environment, Organization, Project, Workspace } from "./lib/tenant.ts";
 
 // The real manifest, so the form is tested against what the server sends.
+import modbusManifest from "../../backend/crates/connectors/modbus-tcp/manifest.json";
 import restManifest from "../../backend/crates/connectors/rest/manifest.json";
 
 export const rest = restManifest as unknown as Manifest;
+export const modbus = modbusManifest as unknown as Manifest;
 
 export interface FakeData {
   organizations: Organization[];
@@ -15,6 +18,8 @@ export interface FakeData {
   environments: Environment[];
   connections: (Connection & { environment: string })[];
   manifests: Manifest[];
+  assets: Asset[];
+  dataPoints: DataPoint[];
 }
 
 export interface Call {
@@ -42,6 +47,8 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     projects: [],
     environments: [],
     connections: [],
+    assets: [],
+    dataPoints: [],
     ...structuredClone(initial),
     manifests: initial.manifests ?? [rest],
   };
@@ -56,6 +63,57 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     latency_ms: 12,
     checked_at: "2026-01-01T00:00:00Z",
   };
+
+  let reading: Reading = {
+    ok: true,
+    value: 42,
+    output: { values: [42] },
+    output_omitted: false,
+    latency_ms: 7,
+    read_at: "2026-01-01T00:00:00Z",
+  };
+
+  /** Assets and data points: the two collections the device registry adds. */
+  function registry(
+    collection: string,
+    method: string,
+    environment: string,
+    rest: string[],
+    input: Record<string, unknown>,
+  ): unknown {
+    const [id, action] = rest;
+    const prefix = collection === "assets" ? "ast" : "dpt";
+    const list = (collection === "assets" ? data.assets : data.dataPoints) as {
+      id: string;
+      environment_id: string;
+    }[];
+    if (!id) {
+      if (method === "GET") return list.filter((item) => item.environment_id === environment);
+      const created = {
+        description: "",
+        unit: "",
+        value_path: "",
+        ...input,
+        id: `${prefix}_${list.length + 1}`,
+        environment_id: environment,
+      };
+      list.push(created);
+      return created;
+    }
+    // Like the server, which lists these and has no route for one.
+    if (method === "GET") throw notFound();
+    const found = list.find((item) => item.id === id) ?? fail();
+    if (action === "read") return reading;
+    if (method === "DELETE") {
+      list.splice(list.indexOf(found), 1);
+      if (collection === "assets") {
+        data.dataPoints = data.dataPoints.filter((p) => p.asset_id !== id);
+      }
+      return undefined;
+    }
+    if (method === "PATCH") Object.assign(found, input);
+    return found;
+  }
 
   async function handle(method: string, path: string, body?: unknown): Promise<unknown> {
     calls.push({ method, path, body });
@@ -117,6 +175,10 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
       return created;
     }
     const environment = parts[5]!;
+    const collection = parts[6];
+    if (collection === "assets" || collection === "data-points") {
+      return registry(collection, method, environment, parts.slice(7), input);
+    }
     const [id, action] = parts.slice(7);
     if (id === "test" && !action) return testResult;
     if (action === "test") return testResult;
@@ -177,6 +239,10 @@ export function fakeApi(initial: Partial<FakeData> = {}) {
     },
     answerTests(result: Partial<TestResult>) {
       testResult = { ...testResult, ...result };
+    },
+    /** What the next readings answer. */
+    answerReadings(next: Reading) {
+      reading = next;
     },
   };
 }

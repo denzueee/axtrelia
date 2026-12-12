@@ -2,6 +2,7 @@
  * From signing in to a tested, stored connection, in a real browser against the real service,
  * database and identity provider. Only the target system is a stand-in.
  */
+import { createServer as createSocketServer, type Server as SocketServer } from "node:net";
 import { createServer, type Server } from "node:http";
 import { networkInterfaces } from "node:os";
 
@@ -14,6 +15,8 @@ const organization = `E2E ${stamp}`;
 
 let target: Server;
 let targetUrl: string;
+let device: SocketServer;
+let deviceAddress: { host: string; port: number };
 
 /** A private address of this machine: the service refuses loopback targets. */
 function privateAddress() {
@@ -39,9 +42,34 @@ test.beforeAll(async () => {
   const address = target.address();
   if (!address || typeof address === "string") throw new Error("the stub has no port");
   targetUrl = `http://${host}:${address.port}`;
+
+  // A Modbus device that holds the value 42 in every holding register, and refuses nothing
+  // it does not understand: the service only reads, so only function 3 arrives.
+  device = createSocketServer((socket) => {
+    socket.on("data", (request) => {
+      if (request.length < 12 || request.readUInt8(7) !== 3) return void socket.destroy();
+      const count = request.readUInt16BE(10);
+      const body = Buffer.alloc(2 * count);
+      for (let i = 0; i < count; i += 1) body.writeUInt16BE(42, 2 * i);
+      const head = Buffer.alloc(9);
+      head.writeUInt16BE(request.readUInt16BE(0), 0);
+      head.writeUInt16BE(3 + body.length, 4);
+      head.writeUInt8(request.readUInt8(6), 6);
+      head[7] = 3;
+      head[8] = body.length;
+      socket.write(Buffer.concat([head, body]));
+    });
+  });
+  await new Promise<void>((resolve) => device.listen(0, host, resolve));
+  const port = device.address();
+  if (!port || typeof port === "string") throw new Error("the device has no port");
+  deviceAddress = { host, port: port.port };
 });
 
-test.afterAll(() => new Promise((resolve) => target.close(resolve)));
+test.afterAll(async () => {
+  await new Promise((resolve) => target.close(resolve));
+  await new Promise((resolve) => device.close(resolve));
+});
 
 let screens = 0;
 
@@ -92,6 +120,7 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
 
   await test.step("a wrong token fails the test and says why", async () => {
     await page.getByRole("link", { name: "New connection" }).click();
+    await page.getByRole("radio", { name: /REST API/ }).check();
     await page.getByLabel("Name (required)").fill("Ticketing");
     await page.getByLabel("Base URL").fill(targetUrl);
     await page.getByLabel("Authentication").selectOption("bearer");
@@ -132,6 +161,90 @@ test("sign in, set up a project, connect a system and test it", async ({ page })
     await page.getByLabel("Environment").selectOption({ label: "Production" });
     await expect(page.getByText("No connections in Production yet")).toBeVisible();
     await page.getByLabel("Environment").selectOption({ label: "Staging" });
+  });
+
+  await test.step("a Modbus device has a form of its own, with no credentials", async () => {
+    await page.getByRole("link", { name: "New connection" }).click();
+    await page.getByRole("radio", { name: /Modbus TCP/ }).check();
+    await page.getByLabel("Name (required)").fill("Chiller");
+    await page.getByLabel("Host (required)").fill(deviceAddress.host);
+    await page.getByLabel("Port").fill(String(deviceAddress.port));
+    await expect(page.getByLabel("Token")).toHaveCount(0);
+    await expect(page.getByLabel("Allow writes")).toHaveCount(0);
+    await accessible(page);
+    await page.getByRole("button", { name: "Test connection" }).click();
+    await expect(page.getByText(/The target answered in \d+ ms/)).toBeVisible();
+    await page.getByRole("button", { name: "Save" }).click();
+    const card = page.getByRole("listitem", { name: "Chiller" });
+    await card.getByRole("button", { name: "Test" }).click();
+    await expect(card.getByText("It works")).toBeVisible();
+  });
+
+  await test.step("an asset gets a data point, and reading it shows the device's value", async () => {
+    await page.getByRole("link", { name: "Devices" }).click();
+    await expect(page.getByText("No assets in Staging yet")).toBeVisible();
+    await accessible(page);
+    await page.getByRole("link", { name: "Add the first asset" }).click();
+    await page.getByLabel("Name (required)").fill("Chiller 1");
+    await page.getByLabel("Description").fill("North hall");
+    await accessible(page);
+    await page.getByRole("button", { name: "Save" }).click();
+
+    const asset = page.getByRole("listitem", { name: "Chiller 1" });
+    await expect(asset.getByText("No data points yet.")).toBeVisible();
+    await asset.getByRole("link", { name: "Add data point" }).click();
+    await page.getByLabel("Name (required)").fill("Outlet temperature");
+    await page.getByLabel("Unit").fill("°C");
+    await page.getByLabel("Connection (required)").selectOption({ label: "Chiller" });
+    await page.getByLabel("Table (required)").selectOption("holding");
+    await page.getByLabel("Address (required)").fill("100");
+    await page.getByLabel("Count (required)").fill("1");
+    await page.getByLabel("Data type").selectOption("u16");
+    await expect(page.getByLabel("Value in the reading")).toHaveValue("/values/0");
+    await accessible(page);
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect(asset.getByText("Not read yet")).toBeVisible();
+    await asset.getByRole("button", { name: "Read Outlet temperature" }).click();
+    await expect(asset.getByText("42", { exact: true })).toBeVisible();
+    await expect(asset.getByText("°C", { exact: true })).toBeVisible();
+    await accessible(page);
+  });
+
+  await test.step("a refused input is shown, and nothing is stored", async () => {
+    const asset = page.getByRole("listitem", { name: "Chiller 1" });
+    await asset.getByRole("link", { name: "Edit Outlet temperature" }).click();
+    await page.getByLabel("Count (required)").fill("999");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(
+      page.getByText("These values do not fit the operation. Check the ranges."),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/points\//);
+    await page.getByRole("link", { name: "Back to devices" }).click();
+  });
+
+  await test.step("a connection that a data point reads through cannot be deleted", async () => {
+    await page.getByRole("link", { name: "Connections" }).click();
+    const card = page.getByRole("listitem", { name: "Chiller" });
+    await card.getByRole("button", { name: "Delete" }).click();
+    await card.getByRole("button", { name: "Delete it" }).click();
+    await expect(card.getByText("data points still read through it")).toBeVisible();
+    await expect(card).toBeVisible();
+  });
+
+  await test.step("removing the asset takes its data points and frees the connection", async () => {
+    await page.getByRole("link", { name: "Devices" }).click();
+    const asset = page.getByRole("listitem", { name: "Chiller 1" });
+    await asset.getByRole("button", { name: "Delete Chiller 1" }).click();
+    await expect(asset.getByText("Delete Chiller 1 and its 1 data points?")).toBeVisible();
+    await asset.getByRole("button", { name: "Delete it" }).click();
+    await expect(page.getByText("No assets in Staging yet")).toBeVisible();
+
+    await page.getByRole("link", { name: "Connections" }).click();
+    const card = page.getByRole("listitem", { name: "Chiller" });
+    await card.getByRole("button", { name: "Delete" }).click();
+    await card.getByRole("button", { name: "Delete it" }).click();
+    await expect(card).toHaveCount(0);
   });
 
   await test.step("delete the connection", async () => {

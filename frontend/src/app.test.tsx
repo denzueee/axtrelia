@@ -8,7 +8,7 @@ import { App } from "./App.tsx";
 import { ApiError } from "./lib/api.ts";
 import type { Auth } from "./lib/auth.ts";
 import { ServicesContext } from "./services.ts";
-import { type FakeData, fakeApi, seeded } from "./testing.ts";
+import { type FakeData, fakeApi, modbus, rest, seeded } from "./testing.ts";
 
 afterEach(cleanup);
 
@@ -280,5 +280,298 @@ describe("changing a connection", () => {
       config: { base_url: "https://desk.example.com", auth_type: "none", health_path: "/" },
       credentials: {},
     });
+  });
+});
+
+describe("devices", () => {
+  const DEVICES = "/o/org_1/p/prj_1/e/env_1/devices";
+  const ENV = "/organizations/org_1/projects/prj_1/environments/env_1";
+
+  const plc: FakeData["connections"][number] = {
+    id: "conn_2",
+    environment: "env_1",
+    environment_id: "env_1",
+    connector_id: "modbus-tcp",
+    connector_version: "0.1.0",
+    name: "Chiller PLC",
+    config: { host: "10.0.0.5", port: 502, unit_id: 1 },
+    writes: false,
+    credentials: [],
+  };
+  const point = {
+    id: "dpt_1",
+    environment_id: "env_1",
+    asset_id: "ast_1",
+    connection_id: "conn_2",
+    name: "Outlet temperature",
+    unit: "°C",
+    operation: "read_registers",
+    input: { table: "holding", address: 100, count: 1, data_type: "i16" },
+    value_path: "/values/0",
+  };
+  const data = (): Partial<FakeData> => ({
+    ...seeded(),
+    manifests: [rest, modbus],
+    connections: [plc],
+    assets: [
+      { id: "ast_1", environment_id: "env_1", name: "Chiller 1", description: "North hall" },
+    ],
+    dataPoints: [point],
+  });
+  const failing = {
+    ok: false,
+    error_class: "timeout",
+    message: "The device did not answer.",
+    retryable: true,
+    status: null,
+    latency_ms: 3000,
+    read_at: null,
+  } as const;
+
+  test("leads from the sidebar and starts empty", async () => {
+    const { user } = open(BASE);
+    await user.click(await screen.findByRole("link", { name: "Devices" }));
+    await screen.findByText("No assets in Staging yet");
+    expect(path()).toBe(DEVICES);
+  });
+
+  test("shows nothing as a value before a data point is read", async () => {
+    open(DEVICES, data());
+    await screen.findByRole("listitem", { name: "Chiller 1" });
+    expect(screen.getByText("Not read yet")).toBeTruthy();
+    expect(screen.getByText("Chiller PLC")).toBeTruthy();
+  });
+
+  test("reads one data point and shows the value with its unit", async () => {
+    const { user, writes } = open(DEVICES, data());
+
+    await user.click(await button("Read Outlet temperature"));
+
+    await screen.findByText("42");
+    expect(screen.getByText("°C")).toBeTruthy();
+    expect(writes()).toEqual([
+      { method: "POST", path: `${ENV}/data-points/dpt_1/read`, body: undefined },
+    ]);
+  });
+
+  test("shows a dash, not a zero, when the reading has no value", async () => {
+    const { user, api } = open(DEVICES, data());
+    api.answerReadings({
+      ok: true,
+      value: null,
+      output: {},
+      output_omitted: false,
+      latency_ms: 5,
+      read_at: null,
+    });
+
+    await user.click(await button("Read Outlet temperature"));
+
+    await screen.findByText("—", { selector: "strong" });
+    expect(screen.queryByText("°C")).toBeNull();
+  });
+
+  test("says why a reading failed", async () => {
+    const { user, api } = open(DEVICES, data());
+    api.answerReadings(failing);
+
+    await user.click(await button("Read Outlet temperature"));
+
+    await screen.findByText(/The device did not answer\./);
+    expect(screen.getByText("Failed")).toBeTruthy();
+    expect(screen.getByText(/\(timeout\)/)).toBeTruthy();
+  });
+
+  test("says so when the request itself is refused", async () => {
+    const { user, api } = open(DEVICES, data());
+    api.failNext(
+      "POST",
+      "/read",
+      new ApiError(403, "PERMISSION_DENIED", "You may not do this.", [], "req_9"),
+    );
+
+    await user.click(await button("Read Outlet temperature"));
+
+    await screen.findByText(/You may not do this\./);
+  });
+
+  test("reads every data point of an asset, one after the other", async () => {
+    const two = data();
+    two.dataPoints = [point, { ...point, id: "dpt_2", name: "Inlet temperature" }];
+    const { user, writes } = open(DEVICES, two);
+
+    await user.click(await button("Read all"));
+
+    await waitFor(() => expect(screen.getAllByText("42")).toHaveLength(2));
+    expect(writes().map((call) => call.path)).toEqual([
+      `${ENV}/data-points/dpt_1/read`,
+      `${ENV}/data-points/dpt_2/read`,
+    ]);
+  });
+
+  test("keeps the section when the environment changes", async () => {
+    const { user } = open(DEVICES, data());
+    await screen.findByRole("listitem", { name: "Chiller 1" });
+
+    await user.selectOptions(await input("Environment"), "env_2");
+
+    await screen.findByText("No assets in Production yet");
+    expect(path()).toBe("/o/org_1/p/prj_1/e/env_2/devices");
+  });
+
+  test("creates an asset", async () => {
+    const { user, writes } = open(`${DEVICES}/new`);
+    await user.click(await button("Save"));
+    await screen.findByText("Required.");
+    expect(writes()).toHaveLength(0);
+
+    await user.type(await input(/^Name/), "Boiler 2");
+    await user.type(await input("Description"), "Basement");
+    await user.click(await button("Save"));
+
+    await screen.findByRole("listitem", { name: "Boiler 2" });
+    expect(path()).toBe(DEVICES);
+    expect(writes()).toEqual([
+      {
+        method: "POST",
+        path: `${ENV}/assets`,
+        body: { name: "Boiler 2", description: "Basement" },
+      },
+    ]);
+  });
+
+  test("changes an asset", async () => {
+    const { user, writes } = open(`${DEVICES}/ast_1`, data());
+    const name = await input(/^Name/);
+    await user.clear(name);
+    await user.type(name, "Chiller 1A");
+
+    await user.click(await button("Save"));
+
+    await screen.findByRole("listitem", { name: "Chiller 1A" });
+    expect(writes()[0]).toEqual({
+      method: "PATCH",
+      path: `${ENV}/assets/ast_1`,
+      body: { name: "Chiller 1A", description: "North hall" },
+    });
+  });
+
+  test("creates a data point from the fields of the operation", async () => {
+    const { user, writes } = open(`${DEVICES}/ast_1/points/new`, data());
+    await user.type(await input(/^Name/), "Pressure");
+    await user.type(await input("Unit"), "bar");
+    await user.selectOptions(await input(/^Connection/), "conn_2");
+
+    await user.selectOptions(await input(/^Table/), "input");
+    await user.type(await input(/^Address/), "7");
+    await user.type(await input(/^Count/), "1");
+    await user.selectOptions(await input("Data type"), "u16");
+    expect(((await input("Value in the reading")) as HTMLInputElement).value).toBe("/values/0");
+    await user.click(await button("Save"));
+
+    await screen.findByRole("listitem", { name: "Chiller 1" });
+    expect(writes()).toEqual([
+      {
+        method: "POST",
+        path: `${ENV}/data-points`,
+        body: {
+          name: "Pressure",
+          unit: "bar",
+          operation: "read_registers",
+          input: { table: "input", address: 7, count: 1, data_type: "u16" },
+          value_path: "/values/0",
+          asset_id: "ast_1",
+          connection_id: "conn_2",
+        },
+      },
+    ]);
+  });
+
+  test("does not send a data point with something missing", async () => {
+    const { user, writes } = open(`${DEVICES}/ast_1/points/new`, data());
+    await user.selectOptions(await input(/^Connection/), "conn_2");
+
+    await user.click(await button("Save"));
+
+    expect((await screen.findAllByText("Required.")).length).toBe(4);
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("puts a refusal of the input where the person can read it", async () => {
+    const { user, api } = open(`${DEVICES}/ast_1/points/new`, data());
+    await user.type(await input(/^Name/), "Pressure");
+    await user.selectOptions(await input(/^Connection/), "conn_2");
+    await user.selectOptions(await input(/^Table/), "holding");
+    await user.type(await input(/^Address/), "7");
+    await user.type(await input(/^Count/), "999");
+    api.failNext(
+      "POST",
+      "/data-points",
+      new ApiError(
+        422,
+        "VALIDATION_FAILED",
+        "Some fields are not valid.",
+        [{ field: "input", issue: "does_not_match_the_operation" }],
+        "req_1",
+      ),
+    );
+
+    await user.click(await button("Save"));
+
+    await screen.findByText("These values do not fit the operation. Check the ranges.");
+    expect(path()).toBe(`${DEVICES}/ast_1/points/new`);
+  });
+
+  test("shows a data point as it is stored, and keeps its connection", async () => {
+    const { user, writes } = open(`${DEVICES}/ast_1/points/dpt_1`, data());
+
+    expect(((await input(/^Connection/)) as HTMLSelectElement).disabled).toBe(true);
+    expect(((await input(/^Address/)) as HTMLInputElement).value).toBe("100");
+    await user.clear(await input("Unit"));
+    await user.type(await input("Unit"), "K");
+    await user.click(await button("Save"));
+
+    await screen.findByRole("listitem", { name: "Chiller 1" });
+    expect(writes()[0]).toEqual({
+      method: "PATCH",
+      path: `${ENV}/data-points/dpt_1`,
+      body: {
+        name: "Outlet temperature",
+        unit: "K",
+        operation: "read_registers",
+        input: point.input,
+        value_path: "/values/0",
+      },
+    });
+  });
+
+  test("removes a data point and an asset only after a second press", async () => {
+    const { user, writes } = open(DEVICES, data());
+
+    await user.click(await button("Remove Outlet temperature"));
+    expect(writes()).toHaveLength(0);
+    await user.click(await button("Delete Outlet temperature"));
+    await screen.findByText("No data points yet.");
+
+    await user.click(await button("Delete Chiller 1"));
+    expect(writes()).toHaveLength(1);
+    await user.click(await button("Delete it"));
+    await screen.findByText("No assets in Staging yet");
+    expect(writes().map((call) => call.method)).toEqual(["DELETE", "DELETE"]);
+  });
+
+  test("a connection that data points still use cannot be deleted", async () => {
+    const { user, api } = open(BASE, data());
+    api.failNext(
+      "DELETE",
+      "/conn_2",
+      new ApiError(409, "CONFLICT", "data points still read through it", [], "req_2"),
+    );
+
+    await user.click(await button("Delete"));
+    await user.click(await button("Delete it"));
+
+    await screen.findByText("data points still read through it");
+    expect(screen.getByRole("listitem", { name: "Chiller PLC" })).toBeTruthy();
   });
 });

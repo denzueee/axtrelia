@@ -4,6 +4,24 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+Milestone M4: Modbus TCP and the device registry.
+
+### Added
+- Modbus TCP connector: reads coils, discrete inputs, holding and input registers, decodes 16 and 32-bit integers and floats in any byte and word order, and cannot write. Only private addresses are dialled.
+- `modbus-sim`: a Modbus device in memory, with faults on demand, for tests and demonstrations.
+- `net_guard::connect_tcp`: TCP connections through the same address guard as HTTP.
+- The web app shows the Modbus form, drawn from its manifest like every other.
+- Device registry: migration `0004` and the `devices` crate, with assets and the data points read from them, each through a connection and one read operation.
+- Endpoints to list, create, change and delete assets and data points, and to read a data point now (audited as `data_point.read`).
+- Devices screen in the web app: assets with their data points, read one or all, and forms drawn from the operation's input schema.
+- `ui_schema.order.input` gives the field order of an operation's input; the manifest check requires every input property to be named once.
+
+### Changed
+- A connection that data points read through cannot be deleted: `409`.
+- Migrations are embedded again when a migration file changes.
+
 ## [0.4.0] - 2026-12-12
 
 Milestone M3: secrets, connections and the first web app.
@@ -65,7 +83,8 @@ Milestone M1: tenancy and access control.
 - CI: format, clippy, tests (unit, integration on PostgreSQL in Docker, end-to-end) and a `cargo-deny` supply-chain check.
 - Local development database and role setup (`compose.yaml`, `infra/`).
 
-[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/denzueee/axtrelia/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/denzueee/axtrelia/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/denzueee/axtrelia/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/denzueee/axtrelia/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/denzueee/axtrelia/compare/v0.1.0...v0.2.0

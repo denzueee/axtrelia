@@ -1,0 +1,87 @@
+{
+  "manifest_version": 1,
+  "id": "modbus-tcp",
+  "name": "Modbus TCP",
+  "version": "0.1.0",
+  "category": "industrial",
+  "protocol": "modbus-tcp",
+  "runtime_compat": ">=0.1 <0.2",
+  "capabilities": ["read"],
+  "operations": [
+    {
+      "id": "read_registers",
+      "kind": "read",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["table", "address", "count"],
+        "if": { "properties": { "table": { "enum": ["holding", "input"] } } },
+        "then": { "properties": { "count": { "maximum": 125 } } },
+        "properties": {
+          "table": { "enum": ["holding", "input", "coils", "discrete"] },
+          "address": { "type": "integer", "minimum": 0, "maximum": 65535 },
+          "count": { "type": "integer", "minimum": 1, "maximum": 2000 },
+          "data_type": { "enum": ["u16", "i16", "u32", "i32", "f32"] },
+          "byte_order": { "enum": ["big", "little"] },
+          "word_order": { "enum": ["big", "little"] },
+          "scale": { "type": "number" },
+          "offset": { "type": "number" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["table", "address", "raw"],
+        "properties": {
+          "table": { "type": "string" },
+          "address": { "type": "integer" },
+          "raw": { "type": "array" },
+          "values": { "type": "array" }
+        }
+      }
+    }
+  ],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["host"],
+    "properties": {
+      "host": { "type": "string", "title": "Host", "minLength": 1, "maxLength": 253 },
+      "port": { "type": "integer", "title": "Port", "minimum": 1, "maximum": 65535, "default": 502 },
+      "unit_id": { "type": "integer", "title": "Unit id", "minimum": 0, "maximum": 255, "default": 1 },
+      "timeout_ms": {
+        "type": "integer",
+        "title": "Timeout (ms)",
+        "minimum": 100,
+        "maximum": 30000,
+        "default": 3000
+      }
+    }
+  },
+  "auth_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "ui_schema": {
+    "order": {
+      "config": ["host", "port", "unit_id", "timeout_ms"],
+      "auth": [],
+      "input": {
+        "read_registers": [
+          "table",
+          "address",
+          "count",
+          "data_type",
+          "byte_order",
+          "word_order",
+          "scale",
+          "offset"
+        ]
+      }
+    }
+  },
+  "required_permissions": ["connection.test"],
+  "network": { "egress": "private-allowed" },
+  "security": { "writes": "none" },
+  "docs_url": ""
+}
