@@ -4,7 +4,7 @@
 use authz::EnvironmentKind;
 use connections::{Actor as ConnectionActor, NewConnection};
 use notifications::{
-    Attempt, Kind, NotificationError, Outcome, State, begin as begin_send, finish, list,
+    Attempt, Begun, Kind, NotificationError, Outcome, State, begin as begin_send, finish, list,
     tested_within,
 };
 use secrets::Keyring;
@@ -285,4 +285,42 @@ async fn a_test_message_is_recent_only_for_its_own_channel() {
             .await
             .unwrap()
     );
+}
+
+#[tokio::test]
+async fn a_send_that_went_through_is_not_sent_again() {
+    let db = TestDb::start().await;
+    let org = Org::new(&db, "ada").await;
+    let channel = org.channel(&db, "Ops").await;
+    let mut tx = begin(&db.app, &org.ctx).await.unwrap();
+
+    let first = begin_send(&mut tx, org.id, &attempt(&org, channel, "k-1", 1))
+        .await
+        .unwrap();
+    assert_eq!(first, Begun::Send);
+    finish(
+        &mut tx,
+        org.id,
+        org.staging,
+        "k-1",
+        Outcome::Sent { message_id: "m-1" },
+    )
+    .await
+    .unwrap();
+
+    // The step runs again, as after a crash before the engine noted it.
+    let again = begin_send(&mut tx, org.id, &attempt(&org, channel, "k-1", 2))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        again,
+        Begun::AlreadySent {
+            message_id: "m-1".into()
+        }
+    );
+    let all = list(&mut tx, org.id, org.staging, 10).await.unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!((all[0].state, all[0].attempt), (State::Sent, 1));
+    assert_eq!(all[0].provider_message_id.as_deref(), Some("m-1"));
 }

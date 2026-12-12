@@ -105,21 +105,34 @@ macro_rules! columns {
     };
 }
 
+/// What to do after an attempt was recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Begun {
+    /// Send it.
+    Send,
+    /// This send already went through. Sending again would post the message twice, since the
+    /// providers cannot tell a repeat from a new message, so the answer of the first is kept.
+    AlreadySent { message_id: String },
+}
+
 /// Records that an attempt starts. The first attempt adds the row; a later one, or the same one
-/// after a crash, takes it back to `accepted`.
+/// after a crash, takes it back to `accepted`. A send that already went through is left as it
+/// is and said so.
 pub async fn begin(
     conn: &mut PgConnection,
     organization: OrganizationId,
     attempt: &Attempt<'_>,
-) -> Result<(), NotificationError> {
-    sqlx::query(
+) -> Result<Begun, NotificationError> {
+    let started = sqlx::query(
         "INSERT INTO deliveries
            (id, organization_id, environment_id, connection_id, execution_id, node_id, kind,
             text, state, attempt, idempotency_key)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'accepted', $9, $10)
          ON CONFLICT (organization_id, environment_id, idempotency_key) DO UPDATE SET
            state = 'accepted', attempt = EXCLUDED.attempt, error_class = NULL,
-           error_message = NULL, updated_at = now()",
+           error_message = NULL, updated_at = now()
+           WHERE deliveries.state <> 'sent'
+         RETURNING id",
     )
     .bind(DeliveryId::new().0)
     .bind(organization.0)
@@ -134,8 +147,28 @@ pub async fn begin(
     .bind(attempt.text)
     .bind(attempt.attempt)
     .bind(attempt.key)
-    .execute(&mut *conn)
+    .fetch_optional(&mut *conn)
     .await?;
+    if started.is_some() {
+        return Ok(Begun::Send);
+    }
+    let sent = get_by_key(conn, organization, attempt.environment, attempt.key)
+        .await?
+        .and_then(|d| d.provider_message_id)
+        .ok_or(NotificationError::NotFound)?;
+    Ok(Begun::AlreadySent { message_id: sent })
+}
+
+/// Holds other transactions that test the same channel until this one ends, so that "no test in
+/// the last few seconds" and the row of the next one are decided together.
+pub async fn lock_tests(
+    conn: &mut PgConnection,
+    connection: ConnectionId,
+) -> Result<(), NotificationError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(connection.0.to_string())
+        .execute(&mut *conn)
+        .await?;
     Ok(())
 }
 
