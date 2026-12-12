@@ -24,8 +24,6 @@ use crate::workflow_runner::{Channel, Message};
 
 const DEFAULT_TEXT: &str = "Test message from AXTRELIA. If you can read this, the channel works.";
 const MAX_TEXT: usize = 500;
-/// A test message goes out at most once in this many seconds per channel.
-const TEST_EVERY: i32 = 10;
 
 #[derive(Deserialize)]
 pub struct TestBody {
@@ -90,20 +88,6 @@ pub async fn test(
         return Err(invalid("text", "must_be_1_to_500_characters"));
     }
 
-    let mut tx = begin(&state.pool, &tenant.rls).await?;
-    if notifications::tested_within(
-        &mut tx,
-        tenant.organization,
-        environment,
-        channel,
-        TEST_EVERY,
-    )
-    .await?
-    {
-        return Err(AppError::RateLimited.into());
-    }
-    drop(tx);
-
     let key = format!("test:{}", DeliveryId::new().public());
     // Done in a task of its own: a caller that hangs up drops the handler, and by then the
     // message may have been sent.
@@ -140,6 +124,7 @@ pub async fn test(
         return Err(match error.class.as_str() {
             "not_found" => AppError::NotFound.into(),
             "not_a_channel" => invalid("channel", "not_a_notification_channel"),
+            "too_soon" => AppError::RateLimited.into(),
             _ => AppError::Unavailable(error.message.clone()).into(),
         });
     }

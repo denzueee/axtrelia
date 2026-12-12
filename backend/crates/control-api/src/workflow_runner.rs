@@ -7,8 +7,11 @@ use std::sync::Arc;
 
 use audit::{AuditEvent, Outcome};
 use connections::{Connection, Credential};
-use connector_sdk::{Category, Connector, ConnectorError, ErrorClass, OperationKind};
-use notifications::{Attempt, Kind, Outcome as Delivered};
+use connector_sdk::{Category, Connector, ConnectorError, OperationKind};
+use notifications::{Attempt, Begun, Kind, Outcome as Delivered};
+
+/// A test message goes out at most once in this many seconds per channel.
+pub const TEST_EVERY: i32 = 10;
 use secrets::Keyring;
 use serde_json::{Value, json};
 use shared_infra::db::begin_tenant;
@@ -263,8 +266,13 @@ impl ApiRunner {
             input,
         })
         .await;
-        self.record_call(&job, connection.id, operation, result.as_ref().err())
-            .await;
+        self.record_call(
+            &job,
+            connection.id,
+            operation,
+            result.as_ref().err().map(error_class).as_deref(),
+        )
+        .await;
         result.map_err(failed)
     }
 
@@ -275,7 +283,7 @@ impl ApiRunner {
         job: &Job<'_>,
         connection: ConnectionId,
         operation: &str,
-        error: Option<&ConnectorError>,
+        error: Option<&str>,
     ) {
         let tenant = TenantContext::from_authenticated(job.organization);
         let Ok(mut tx) = begin_tenant(&self.pool, &tenant).await else {
@@ -302,7 +310,7 @@ impl ApiRunner {
                     "node": job.node,
                     "operation": operation,
                     "attempt": job.attempt,
-                    "error_class": error.map(|e| e.class),
+                    "error_class": error,
                 })),
             },
         )
@@ -367,7 +375,24 @@ impl ApiRunner {
         let mut tx = begin_tenant(&self.pool, &tenant)
             .await
             .map_err(|e| fail(database(e)))?;
-        notifications::begin(
+        if m.kind == Kind::Test {
+            // The check and the row of this test are decided together, or two tests that arrive
+            // at once would both pass the check.
+            notifications::lock_tests(&mut tx, id)
+                .await
+                .map_err(|e| fail(database(e)))?;
+            let recent =
+                notifications::tested_within(&mut tx, organization, m.environment, id, TEST_EVERY)
+                    .await
+                    .map_err(|e| fail(database(e)))?;
+            if recent {
+                return Err(fail(refuse(
+                    "too_soon",
+                    "this channel was tried a moment ago",
+                )));
+            }
+        }
+        let begun = notifications::begin(
             &mut tx,
             organization,
             &Attempt {
@@ -384,6 +409,14 @@ impl ApiRunner {
         .await
         .map_err(|e| fail(database(e)))?;
         tx.commit().await.map_err(|e| fail(database(e)))?;
+        if let Begun::AlreadySent { message_id } = begun {
+            // A step that is run again after the message went out, such as after a crash
+            // before the engine noted it, must not post the message a second time.
+            return Ok(Sent {
+                connection: id,
+                message_id,
+            });
+        }
 
         let result = operate(Operation {
             connector,
@@ -466,8 +499,7 @@ impl ApiRunner {
             }
             Err((connection, error)) => {
                 if let Some(connection) = connection {
-                    let cut = ConnectorError::new(ErrorClass::Internal, "the message was not sent");
-                    self.record_call(&job, connection, "send_message", Some(&cut))
+                    self.record_call(&job, connection, "send_message", Some(&error.class))
                         .await;
                 }
                 Err(error)

@@ -302,6 +302,34 @@ async fn a_channel_needs_no_permission_to_write_and_a_second_test_has_to_wait() 
 }
 
 #[tokio::test]
+async fn tests_that_arrive_together_send_one_message() {
+    let (host, chat) = stand_in().await;
+    let api = api(&host).await;
+    let t = api.tenant("ada").await;
+    let env = Env::new(&api, &t, "ada", "staging").await;
+    let channel = env.telegram(&api, "Ops", "-100").await;
+
+    let (a, b, c) = tokio::join!(
+        env.test(&api, "ada", &channel, None),
+        env.test(&api, "ada", &channel, None),
+        env.test(&api, "ada", &channel, None),
+    );
+
+    let mut statuses = [a.0, b.0, c.0];
+    statuses.sort();
+    assert_eq!(
+        statuses,
+        [
+            StatusCode::OK,
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::TOO_MANY_REQUESTS
+        ]
+    );
+    assert_eq!(chat.received.lock().unwrap().len(), 1);
+    assert_eq!(env.deliveries(&api).await.len(), 1);
+}
+
+#[tokio::test]
 async fn a_provider_that_refuses_is_an_answer_with_the_reason() {
     let (host, chat) = stand_in().await;
     let api = api(&host).await;
