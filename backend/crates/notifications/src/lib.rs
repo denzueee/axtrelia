@@ -241,3 +241,24 @@ pub async fn tested_within(
     .await?;
     Ok(recent)
 }
+
+/// The send with this key, if there is one.
+pub async fn get_by_key(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+    environment: EnvironmentId,
+    key: &str,
+) -> Result<Option<Delivery>, NotificationError> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM deliveries
+          WHERE organization_id = $1 AND environment_id = $2 AND idempotency_key = $3"
+    ))
+    .bind(organization.0)
+    .bind(environment.0)
+    .bind(key)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(row.as_ref().map(delivery_of).transpose()?)
+}
