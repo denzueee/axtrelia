@@ -13,6 +13,7 @@
 | 7 | Target customer, pricing model, data residency, self-hosted licence | Shapes tenancy, retention and packaging | Undecided |
 | 8 | Cost model | Needs a workload model: devices, poll rate, executions per day, retention | Not produced |
 | 9 | Who may create organizations, and how many | Any signed-in user can create any number today, which invites abuse on a public deployment | Unlimited; add a quota or an operator approval before hosting it |
+| 10 | How people join an organization | Today an admin adds an existing user by the id the person reads from `GET /me`, without that person's consent. Invitations need verified email and a delivery channel | Add by id until invitations are designed |
 
 ## Not verified in this pass
 

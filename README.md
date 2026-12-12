@@ -55,11 +55,14 @@ Users sign in with an OpenID Connect provider; AXTRELIA stores no passwords. The
 | `GET /api/v1/me` | The caller and its organization memberships. The user record is created on first sign-in |
 | `POST /api/v1/organizations` | A new organization; the caller becomes its owner |
 | `GET /api/v1/organizations/{org}` | The organization |
+| `GET`, `POST /api/v1/organizations/{org}/members` | List members, or add a user by id |
+| `POST /api/v1/organizations/{org}/members/{member}/status` | Suspend or reactivate |
+| `POST /api/v1/organizations/{org}/members/{member}/role-bindings`, `DELETE .../{binding}` | Grant or revoke a role |
 | `GET`, `POST /api/v1/organizations/{org}/workspaces` | List or create workspaces |
 | `GET`, `POST /api/v1/organizations/{org}/workspaces/{ws}/projects` | List or create projects |
 | `GET`, `POST /api/v1/organizations/{org}/projects/{project}/environments` | List or create environments |
 
-Lists contain only what the caller can see, and anything outside the caller's organizations is `404`. The full rules are in [docs/07-api-conventions.md](docs/07-api-conventions.md).
+Nobody can grant or remove access they do not hold, or change their own. Lists contain only what the caller can see, and anything outside the caller's organizations is `404`. The full rules are in [docs/07-api-conventions.md](docs/07-api-conventions.md).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for branching, commit and review rules.
 

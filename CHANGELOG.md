@@ -5,6 +5,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- Endpoints to list, add, suspend and reactivate members and to grant and revoke roles. Nobody can hand out or take away access they do not hold, or change their own.
 - Endpoints to create and read organizations, workspaces, projects and environments. Each route declares the access it requires and is enforced from that declaration; refusals are audited.
 - Workspace, project and environment creation is audited.
 - Design of the first slice: tokens for light and dark themes, a provisional mark, generated screens with a screen-by-screen guide, and a contrast check in CI.
