@@ -1,8 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-//! Test support: starts a real PostgreSQL in Docker, applies the migrations with an owner role and hands
-//! back a pool for the restricted application role, so row-level security is really tested.
+//! Test support: starts real dependencies in Docker. [`TestDb`] is a PostgreSQL with the
+//! migrations applied by an owner role; it hands back a pool for the restricted application
+//! role, so row-level security is really tested. [`keycloak`] is a real identity provider.
 
 pub mod idp;
+pub mod keycloak;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;

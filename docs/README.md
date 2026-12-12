@@ -8,7 +8,7 @@ Every non-obvious statement carries one tag:
 
 | Tag | Meaning |
 |---|---|
-| `[verified]` | A page was opened and read. Source in [research/2026-12-12-foundation-facts.md](research/2026-12-12-foundation-facts.md) |
+| `[verified]` | A page was opened and read, or the behaviour was run. Source in the note under [research/](research/) |
 | `[rec]` | Architectural recommendation. A judgment, open to challenge |
 | `[assume]` | Assumption about users, load or market. Needs validation |
 | `[poc]` | Needs a proof of concept before it is relied on |
