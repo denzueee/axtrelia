@@ -27,7 +27,10 @@ export function createAuth(config: Config, origin: string = window.location.orig
     redirect_uri: `${origin}/callback`,
     post_logout_redirect_uri: `${origin}/`,
     scope: "openid",
-    automaticSilentRenew: true,
+    // No silent renewal: it needs a refresh token or a hidden frame, neither of which is set up.
+    // An expired token sends the user through sign-in again, which the provider's session
+    // makes instant, and the page they were on is restored.
+    automaticSilentRenew: false,
   });
   // The code from the provider works once, so finishing is started once per page load.
   let finishing: Promise<string> | undefined;
