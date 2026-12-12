@@ -1,6 +1,6 @@
 # 05 - Connector and notification provider contracts
 
-Contracts are `[rec]` and version 0. They freeze only after the first vertical slice proves them.
+Contracts are `[rec]` and version 0. They freeze only after the first vertical slice proves them. The slice has run (M7); [what it taught](#review-after-the-first-slice) is at the end of this page.
 
 ## Concepts
 
@@ -152,3 +152,28 @@ Templates use a sandboxed engine without custom functions or I/O (candidate: Min
 The suite also runs each write operation that is not industrial: a fixture names the input for it, and a write is exercised with writes allowed, so a plugin cannot ship a write the suite never ran.
 
 A plugin that fails the suite must not be registered. Each one runs the suite in its own tests, where its stand-in target lives; the registry test fails for a registered connector that does not.
+
+
+## Review after the first slice
+
+The slice (a Modbus read, a threshold, a business system, a chat) ran through REST, Modbus, Telegram and Discord, the workflow engine and the API. What held, and what changed:
+
+**Held, and now treated as stable until a second user of it asks otherwise**
+- The manifest: one JSON file with settings and credential schemas, `x-secret` fields, operations with input and output schemas, and a `ui_schema` for order. Four connectors, four different forms, no screen written for any of them.
+- The shared error taxonomy and its retry default. Both a Modbus exception and a Telegram `429` fit it, and the engine's retry needed nothing else.
+- Operations of kind `read` and `write`, with the host (not the connector) deciding whether a write is allowed.
+- The conformance suite as the gate for registering a connector.
+
+**Changed because of what was built**
+- Providers are connectors of category `messaging`. A separate provider trait would have duplicated the manifest, the secret handling, the address guard and the screens for no gain. The trait below stays as the place for what a connector cannot say.
+- The suite now runs write operations. It did not, and a connector could ship a write it never exercised.
+- A messaging connection needs no "allow writes": sending is what it is for. A channel keeps its own screen, though it is a connection.
+- Idempotency keys belong to an environment, not to an organization: the same workflow runs in staging and production.
+- Delivery states are three, not six: `accepted`, `sent`, `failed`. Neither provider reports more.
+- A message that already went out is never sent again, because neither provider can tell a repeat from a new message. The key protects a business system; the record of deliveries protects a chat.
+- Errors of connectors carry fixed texts. A provider's own words may repeat a token.
+
+**Still open, to settle with a second case**
+- Routing (which channel for which result) and templates beyond `{{/pointer}}`. Nothing in the slice needed them.
+- Whether `read` operations of a messaging provider (listing chats) are wanted.
+- Streaming and subscriptions: every connector so far answers one request with one result.

@@ -4,6 +4,15 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Milestone M7: the first slice, complete.
+
+### Added
+- `api_slice.rs`: a Modbus read, a threshold, a ticket in a business system and a message in a chat, through the API, with every call audited and another organization seeing none of it.
+- The browser journey now runs the slice: a workflow with a `notify` node, a Telegram channel tried against a stand-in, and the record of messages linking to the run.
+- `TELEGRAM_API_ADDR`: points Telegram at a Bot API server on a private address. It needs `ALLOW_PRIVATE_EGRESS` and can never name a public host.
+- `cargo run -p modbus-sim --example device [celsius]`: a device to point the demonstration at.
+- [docs/12-demo.md](docs/12-demo.md), and a review of the contracts after the slice.
+
 ## [0.7.0] - 2026-12-12
 
 Milestone M6: notifications.
