@@ -108,6 +108,7 @@ fn execution_json(execution: &Execution) -> Value {
         "status": execution.status.as_str(),
         "input": execution.input,
         "idempotency_key": execution.idempotency_key,
+        "version": execution.version,
         "error": failure_json(&execution.failure),
         "started_at": stamp(execution.started_at),
         "finished_at": execution.finished_at.and_then(stamp),
@@ -381,6 +382,9 @@ impl From<WorkflowError> for ApiError {
     fn from(error: WorkflowError) -> Self {
         Self(match error {
             WorkflowError::NotFound => AppError::NotFound,
+            WorkflowError::NotDeployed => {
+                AppError::Conflict("This workflow is not deployed to this environment.".into())
+            }
             WorkflowError::Conflict => AppError::Conflict("the name is already used".into()),
             WorkflowError::Invalid(problems) => invalid_definition(problems),
             WorkflowError::LostLease => AppError::Internal(Box::new(WorkflowError::LostLease)),
